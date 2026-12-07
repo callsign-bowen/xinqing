@@ -16,11 +16,28 @@ export interface ScreenProp {
   screen: THREE.Mesh;
   /** 屏幕所在的机身，用它的朝向确定“屏幕正前方” */
   frame: THREE.Object3D;
+  shape?: 'circle';
+  style?: 'shadow' | 'lcd';
+  fill?: number;
+  reveal?(progress: number): void;
   /** 开始 / 结束观看时，物件自己的反应（比如电视立刻锁定信号） */
   setWatching?(watching: boolean): void;
 }
 
 export interface ScreenRect { left: number; top: number; width: number; height: number }
+
+/** Bind a Blender-exported screen without depending on the prop's shape or internal node names. */
+export function screenFromModel(
+  root: THREE.Object3D,
+  options: { id: string; label: string; screenName: string; frameName?: string; setWatching?: ScreenProp['setWatching'] },
+): ScreenProp {
+  const screen = root.getObjectByName(options.screenName);
+  const frame = options.frameName ? root.getObjectByName(options.frameName) : root;
+  if (!(screen instanceof THREE.Mesh) || !frame) {
+    throw new Error(`Screen prop ${options.id} is missing its screen mesh or frame.`);
+  }
+  return { id: options.id, label: options.label, hitTarget: root, screen, frame, setWatching: options.setWatching };
+}
 
 interface ScreenBox { center: THREE.Vector3; normal: THREE.Vector3; up: THREE.Vector3; width: number; height: number; corners: THREE.Vector3[] }
 
@@ -32,6 +49,7 @@ export function screenBox(prop: ScreenProp): ScreenBox {
   const toFrame = new THREE.Matrix4().copy(prop.frame.matrixWorld).invert().multiply(prop.screen.matrixWorld);
   const local = geometry.boundingBox!.clone().applyMatrix4(toFrame);
   const size = local.getSize(new THREE.Vector3());
+  const scale = prop.frame.getWorldScale(new THREE.Vector3());
   const corners: THREE.Vector3[] = [];
   for (const x of [local.min.x, local.max.x]) for (const y of [local.min.y, local.max.y]) for (const z of [local.min.z, local.max.z]) {
     corners.push(new THREE.Vector3(x, y, z).applyMatrix4(prop.frame.matrixWorld));
@@ -41,14 +59,14 @@ export function screenBox(prop: ScreenProp): ScreenBox {
     center: local.getCenter(new THREE.Vector3()).applyMatrix4(prop.frame.matrixWorld),
     normal: new THREE.Vector3(0, 0, 1).applyQuaternion(quaternion),
     up: new THREE.Vector3(0, 1, 0).applyQuaternion(quaternion),
-    width: size.x,
-    height: size.y,
+    width: size.x * Math.abs(scale.x),
+    height: size.y * Math.abs(scale.y),
     corners,
   };
 }
 
 /** 观看位置：正对屏幕，屏幕约占画面的 fill 比例。 */
-export function watchPose(prop: ScreenProp, fovDegrees: number, aspect: number, fill = .8): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
+export function watchPose(prop: ScreenProp, fovDegrees: number, aspect: number, fill = prop.fill ?? .8): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
   const box = screenBox(prop);
   const vertical = THREE.MathUtils.degToRad(fovDegrees);
   const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * aspect);

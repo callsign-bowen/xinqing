@@ -47,6 +47,8 @@ FPS = 24
 STEP = 2  # 每隔几帧采样一次姿势，其余交给曲线插值
 
 P = "mixamorig:"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from companion_hit_mesh import make_hit_mesh
 
 
 # ---------------- 曲线小工具 ----------------
@@ -323,6 +325,26 @@ def poke_pout(t):
     return blend_into(pose, add(arms(right=(120, 25)), elbows(right=35 + 25 * wave)), wave_on)
 
 
+def signal_nod(t, floating=False):
+    base = float_pose(0) if floating else breathe(0)
+    look = keys(t, [(0, 0), (.14, 1), (.46, .65), (.71, 0)])
+    nod = keys(t, [(0, 0), (.16, -.2), (.30, 1), (.49, -.26), (.71, 0)])
+    return add(base, {"Head": (12 * nod, 2 * look, 8 * look), "Neck": (3 * nod, 0, 3 * look)})
+
+
+def signal_wave(t, floating=False):
+    base = float_pose(0) if floating else breathe(0)
+    lift = keys(t, [(0, 0), (.25, 1), (1.16, 1), (1.58, 0)])
+    wave = keys(t, [(0, 0), (.29, 0), (.48, 1), (.66, -1), (.84, 1), (1.03, -1), (1.19, 0)])
+    pose = add(base, {
+        "Spine2": (0, 5 * lift, 8 * lift),
+        "Head": (-3 * lift, 0, -5 * lift),
+    })
+    # The shoulder stays down and the elbow stays outside the helmet silhouette.
+    return blend_into(pose, add(arms(right=(8, 12, -8)), elbows(right=20),
+                                {"RightHand": (-4, 18 * wave, 11 * wave)}), lift)
+
+
 CLIPS = [
     # 名字, 秒数, 函数, 是否循环
     ("Idle", 6.0, idle, True),
@@ -342,6 +364,10 @@ CLIPS = [
     ("Poke_HighFive", 1.9, poke_highfive, False),
     ("Poke_Spin", 2.5, poke_spin, False),
     ("Poke_Pout", 5.4, poke_pout, False),
+    ("Poke_Nod", .71, signal_nod, False),
+    ("Poke_WaveLow", 1.58, signal_wave, True),
+    ("Poke_FloatNod", .71, lambda t: signal_nod(t, floating=True), False),
+    ("Poke_FloatWaveLow", 1.58, lambda t: signal_wave(t, floating=True), True),
 ]
 
 
@@ -483,6 +509,7 @@ def build_face_decal(arm):
     image.filepath_raw = FACE_BAKE
     image.file_format = "PNG"
     image.save()
+    image.pack()
     return face_obj
 
 
@@ -508,6 +535,7 @@ def bake_face(body, face_obj, image):
 
 def main():
     arm = load()
+    body = next(obj for obj in arm.children if obj.type == 'MESH')
     build_face_decal(arm)
     wave = arm.animation_data.action
     base = capture_base(arm)
@@ -526,7 +554,7 @@ def main():
         track.strips.new(action.name, 1, action)
         track.mute = True
     arm.animation_data.action = None
-    bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
+    hit_mesh = make_hit_mesh(body, .05)
     bpy.ops.object.select_all(action="DESELECT")
     arm.select_set(True)
     for child in arm.children:
@@ -537,7 +565,16 @@ def main():
         export_force_sampling=True, export_frame_step=1,
         export_optimize_animation_size=True,
     )
+    for track in arm.animation_data.nla_tracks:
+        track.mute = track.name != 'Idle'
+    hit_mesh.hide_render = True
+    hit_mesh.hide_set(True)
+    bpy.context.view_layer.objects.active = arm
+    bpy.context.scene.frame_end = 1 + round(FPS * 6.0)
+    bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
     print("ASTRONAUT_DONE", OUT_GLB, [a.name for a in made])
+    for track in arm.animation_data.nla_tracks:
+        track.mute = True
     if "--preview" in ARGS:
         preview(arm, made)
     if "--reel" in ARGS:

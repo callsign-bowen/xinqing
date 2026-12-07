@@ -1,10 +1,10 @@
 import type { EventBus } from './events'
 import type { NuoStorage } from './storage'
-import type { NuoApi, FiveSheet, RiskLevel, PracticeGuide } from './api'
+import type { NuoApi, FiveSheet, RiskLevel, PracticeGuide, CompanionContext } from './api'
 import { el } from './dom'
 
 /**
- * 陪伴者对外能力。chat / onboarding / profile 通过 ctx.services.mascot 使用，
+ * 陪伴者对外能力。chat / profile 通过 ctx.services.mascot 使用，
  * 不 import mascot 文件夹。mascot 未注册时走各构件自己的默认头像。
  */
 export interface MascotService {
@@ -27,19 +27,16 @@ export interface AuthService {
   whenReady(): Promise<void>
 }
 
-/** 个人报告。第一次填写由账号进入应用时打开，其它构件不读取表单。 */
-export interface ProfileService {
-  openIntroIfNeeded(): void
-}
-
 /** 当前这段和 Nuo 的对话。场景把练习挂在这段对话下面。 */
 export interface ChatService {
   activeSessionId(): string
   dismissPracticeInvitation?(cycle: number): void
   practiceContext(): {
     sessionId:string
+    conversationId:string
     pending:boolean
     dismissedPracticeCycle?:number
+    companion?: CompanionContext & { start: number }
     messages:Array<{role:'user'|'assistant';text:string;time:number;sheet?:FiveSheet|null;riskLevel?:RiskLevel;sendError?:string;practiceGuide?:PracticeGuide|null}>
   }
 }
@@ -67,24 +64,21 @@ export interface SceneService {
   removeBySession(sessionId: string): void
 }
 
-/** 对话演绎（木偶默剧）。3D 场景里的电视通过这里取当前这段对话的演绎，不 import theater 文件夹。 */
+/** 3D 场景通过这里取当前对话的演绎。 */
 export interface TheaterService {
-  /** 当前这段对话的全部演绎，最新一版在最后；结构由 features/theater/stage.ts 定义。 */
-  episodes(): unknown[]
-  /** 正在后台排演时是一句说明，否则为空字符串。 */
-  status(): string
+  snapshot(): { conversationId: string; episodes: unknown[]; status: string }
+  ensureEpisode(): void
 }
 
 export interface ServiceRegistry {
   ambient?: {
-    openScene(kind: 'forest'|'ocean'|'window'|'lunar'|'bedroom'): Promise<boolean>
+    openScene(kind: 'forest'|'ocean'|'window'|'lunar'): Promise<boolean>
     openWindow(): Promise<boolean>
     openLunar(): Promise<boolean>
     closeWindow(): void
   }
   mascot?: MascotService
   auth?: AuthService
-  profile?: ProfileService
   chat?: ChatService
   scene?: SceneService
   theater?: TheaterService

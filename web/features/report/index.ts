@@ -18,12 +18,17 @@ export const reportFeature = {
           const commonLabel = document.getElementById("report-common-label");
           const trendTabs = document.querySelectorAll("[data-trend-period]");
           const trendBody = document.getElementById("report-trend-body");
+          const trendStatus = document.getElementById("report-chart-status");
+          const chartCanvas = document.getElementById("report-trend-chart");
+          const chartWrap = chartCanvas.parentElement;
           const quickTabs = document.querySelectorAll("[data-quick-period]");
           const quickBody = document.getElementById("report-quick-body");
           let activePeriod = "week";
           let trendPeriod = "";
           let quickPeriod = "";
           let trendChart = null;
+          let chartRequest;
+          let trendRevision = 0;
           const opened = today();
           let viewYear = opened.getFullYear();
           let viewMonth = opened.getMonth();
@@ -32,6 +37,29 @@ export const reportFeature = {
             homePage.style.display = "none";
             reportPage.classList.add("report-visible");
             renderReport(activePeriod);
+            void loadChart().catch(() => {});
+          }
+
+          function loadChart() {
+            if (window.Chart) return Promise.resolve(window.Chart);
+            chartRequest ??= new Promise((resolve, reject) => {
+              const script = document.createElement("script");
+              script.src = "https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js";
+              script.onload = () => {
+                if (window.Chart) resolve(window.Chart);
+                else fail();
+              };
+              script.onerror = fail;
+              function fail() {
+                script.remove();
+                reject(new Error("Chart.js unavailable"));
+              }
+              document.head.append(script);
+            }).catch((error) => {
+              chartRequest = undefined;
+              throw error;
+            });
+            return chartRequest;
           }
 
           function showHome() {
@@ -101,6 +129,7 @@ export const reportFeature = {
           }
 
           function hideTrend() {
+            trendRevision += 1;
             trendPeriod = "";
             if (trendChart) {
               trendChart.destroy();
@@ -119,9 +148,27 @@ export const reportFeature = {
             quickTabs.forEach((tab) => tab.classList.remove("report-quick-tab-active"));
           }
 
-          function makeCharts(period) {
-            if (!window.Chart || !trendBody) return;
+          async function makeCharts(period) {
+            if (!trendBody) return;
+            const revision = ++trendRevision;
             trendBody.hidden = false;
+            if (!window.Chart) {
+              chartWrap.hidden = true;
+              trendStatus.hidden = false;
+              trendStatus.textContent = "正在加载趋势图…";
+            }
+            let Chart;
+            try {
+              Chart = await loadChart();
+            } catch {
+              if (revision === trendRevision && trendPeriod === period) {
+                trendStatus.textContent = "趋势图暂时无法加载，重新选择周期可重试。";
+              }
+              return;
+            }
+            if (revision !== trendRevision || trendPeriod !== period) return;
+            trendStatus.hidden = true;
+            chartWrap.hidden = false;
             const textColor = cssColor("--text", "#1A1A1A");
             const primaryColor = cssColor("--primary", "#000000");
             const gridColor = cssColor("--line", "rgba(0,0,0,.12)");
@@ -148,7 +195,7 @@ export const reportFeature = {
                 return record ? emotionScore(record.emotion) : null;
               });
             }
-            trendChart = new Chart(document.getElementById("report-trend-chart"), {
+            trendChart = new Chart(chartCanvas, {
               type: "line",
               data: { labels, datasets: [{ data, borderColor: primaryColor, backgroundColor: primaryColor, fill: true, tension: .35, pointRadius: 3, pointBackgroundColor: primaryColor, pointBorderWidth: 0, spanGaps: false }] },
               options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: textColor, font: { size: 10 }, maxRotation: 0, autoSkip: true, maxTicksLimit: period === "week" ? 7 : 8 }, grid: { display: false } }, y: { min: 1, max: 6, ticks: { color: textColor, stepSize: 1, font: { size: 10 }, callback: (value) => ({ 1: "伤心", 2: "失落", 3: "焦虑", 4: "疲惫", 5: "平静", 6: "开心" }[value] || value) }, grid: { color: gridColor } } } }
@@ -160,10 +207,11 @@ export const reportFeature = {
             const name = period === "week" ? "本周" : "本月";
             const records = readEmotionRecords().filter((record) => inPeriod(record, period));
             const days = uniqueDays(records);
-            const common = commonEmotion(records);
+            const common = commonHomeEmotions(records);
             daysValue.textContent = `${days.length}天`;
             streakValue.textContent = `${streakFromDays(days, period)}天`;
-            commonValue.textContent = common;
+            commonValue.textContent = common.length ? common.join("、") : "暂无";
+            commonValue.classList.toggle("report-metric-tied", common.length > 1);
             if (daysLabel) daysLabel.textContent = `${name}记录的总天数`;
             if (commonLabel) commonLabel.textContent = `${name}最常情绪`;
             renderCalendar();
@@ -264,7 +312,7 @@ export const reportFeature = {
 
           function readEmotionRecords() {
             try {
-              const saved = JSON.parse(localStorage.getItem("nuo_emotions") || "null");
+              const saved = ctx.storage.emotions.list();
               return Array.isArray(saved) ? saved : [];
             } catch (error) { return []; }
           }
@@ -334,14 +382,15 @@ export const reportFeature = {
             return ranked[0][0];
           }
 
-          function commonEmotion(list) {
-            const count = {};
-            list.forEach((record) => {
-              const emotion = record.emotion || "未选择";
-              count[emotion] = (count[emotion] || 0) + 1;
-            });
-            const top = Object.entries(count).sort((a, b) => b[1] - a[1])[0];
-            return top ? top[0] : "暂无";
+          function commonHomeEmotions(list) {
+            const todayText = dayKey(today());
+            const checkins = list.filter(record => record.source === "home" && recordKey(record) <= todayText && emotionScore(record.emotion) != null);
+            const counts = new Map();
+            for (const { emotion } of latestByDay(checkins).values()) {
+              counts.set(emotion, (counts.get(emotion) || 0) + 1);
+            }
+            const highest = Math.max(0, ...counts.values());
+            return [...counts].filter(([, count]) => count === highest).map(([emotion]) => emotion);
           }
 
           function streakFromDays(daysList, period) {

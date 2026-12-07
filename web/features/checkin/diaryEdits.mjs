@@ -10,6 +10,6 @@ export function applyDiaryEdits(records, day, drafts) {
   const changes = new Map(drafts.filter(draft=>draft.day===day).map(draft=>[String(draft.id),draft]))
   return records.map(record=> {
     const draft = record.day === day && changes.get(String(record.id))
-    return draft ? normalizeRecord({...record,...draft,id:record.id,day:record.day,image:draft.images[0]||null}) : record
+    return draft ? normalizeRecord({...record,...draft,id:record.id,day:record.day,source:record.source,image:draft.images[0]||null}) : record
   })
 }

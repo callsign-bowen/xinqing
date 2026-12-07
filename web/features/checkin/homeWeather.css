@@ -1,0 +1,74 @@
+.status-bar:has(.home-weather-control) {
+  gap: 8px;
+  opacity: 1;
+}
+
+.status-bar:has(.home-weather-control) #dateText {
+  opacity: .7;
+  white-space: nowrap;
+}
+
+.home-weather-control {
+  position: relative;
+  z-index: 4;
+  min-width: 0;
+  margin-inline-start: auto;
+  color: var(--text);
+}
+
+.home-weather {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 36px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: inherit;
+  background: var(--bg-card);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.home-weather[data-stale="true"] { color: var(--muted); }
+.home-weather:focus-visible, .home-weather-panel :is(button, a):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.home-weather-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: -24px;
+  width: min(254px, calc(100vw - 40px));
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg-card);
+  color: var(--text);
+  box-shadow: 0 10px 28px #29231b1c;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.home-weather-panel[hidden] { display: none; }
+.home-weather-panel p { margin: 0 0 9px; }
+.home-weather-panel button {
+  display: block;
+  min-height: 40px;
+  width: 100%;
+  margin: 0 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: center;
+}
+
+.home-weather-panel a {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 11px;
+  text-underline-offset: 3px;
+}

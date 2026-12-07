@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createDogGreeting } from './sceneDogMotion';
 import { createDogChat } from './sceneDogChat';
+import { createForestDogMotion } from './forestDogMotion';
+import { companionHitSurface, type ChatMood } from './companionMotion';
 
 export interface SceneDog {
   root: THREE.Group;
-  update(dt: number): void;
+  update(dt: number, traveling?: boolean): void;
   greet(): boolean;
   talk(): boolean;
+  touch(ray: THREE.Raycaster): boolean;
+  setChatMood(mood: ChatMood): void;
+  pose(): string;
   closeChat(): void;
   isActive(): boolean;
   bindInteraction(surface: HTMLElement, camera: THREE.Camera, viewport?: HTMLElement): void;
@@ -21,6 +26,7 @@ interface Placement {
   castShadow?: boolean;
   contactShadow?: boolean;
   autoGreet?: boolean;
+  forestActions?: boolean;
   onWake?: () => void;
   chat?: { host: HTMLElement; camera: THREE.Camera; viewport: HTMLElement; onOpen?: () => void; onClose?: () => void };
 }
@@ -44,16 +50,20 @@ function disposeAsset(root: THREE.Object3D): void {
 
 /** Share the user's original model across scenes, with independent instances and lifetimes. */
 export async function addSceneDog(scene: THREE.Scene, placement: Placement): Promise<SceneDog> {
-  const response = await fetch('/models/scene-dog-greeting.glb', { signal: placement.signal });
+  const file = placement.forestActions ? 'forest-dog-actions.glb' : 'scene-dog-greeting.glb';
+  const response = await fetch(`/models/${file}`, { signal: placement.signal });
   if (!response.ok) throw new Error(`小狗模型载入失败（${response.status}）`);
   const bytes = await response.arrayBuffer();
   placement.signal?.throwIfAborted();
   const asset = await new GLTFLoader().parseAsync(bytes, new URL('/models/', location.href).href);
   if (placement.signal?.aborted) { disposeAsset(asset.scene); placement.signal.throwIfAborted(); }
+  const hitSurface = companionHitSurface(asset.scene);
   const preference = matchMedia('(prefers-reduced-motion: reduce)');
-  const motion = createDogGreeting(asset.scene, asset.animations, {
+  const motionOptions = {
     reducedMotion: preference.matches, autoGreet: placement.autoGreet, onWake: placement.onWake
-  });
+  };
+  const forestMotion = placement.forestActions ? createForestDogMotion(asset.scene, asset.animations, motionOptions) : undefined;
+  const motion = forestMotion ?? createDogGreeting(asset.scene, asset.animations, motionOptions);
   // Normalize the relaxed pose, so the feet stay anchored throughout the clips.
   asset.scene.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(asset.scene), height = bounds.max.y - bounds.min.y;
@@ -98,6 +108,15 @@ export async function addSceneDog(scene: THREE.Scene, placement: Placement): Pro
     }
   }) : undefined;
   function talk(): boolean { if (disposed) return false; motion.greet(); chat?.open(); return Boolean(chat); }
+  function touch(ray: THREE.Raycaster): boolean {
+    if (disposed) return false;
+    root.updateWorldMatrix(true, true);
+    const hit = ray.intersectObject(hitSurface, true)[0];
+    if (!hit) return false;
+    if (forestMotion) { forestMotion.touch(); chat?.open(); }
+    else talk();
+    return true;
+  }
   const lifetime = new AbortController();
   preference.addEventListener('change', event => motion.setReducedMotion(event.matches), { signal: lifetime.signal });
   let interaction: AbortController | undefined;
@@ -123,11 +142,13 @@ export async function addSceneDog(scene: THREE.Scene, placement: Placement): Pro
       if (!rect.width || !rect.height) return;
       point.set((event.clientX - rect.left) / rect.width * 2 - 1, -(event.clientY - rect.top) / rect.height * 2 + 1);
       root.updateMatrixWorld(true); camera.updateMatrixWorld(true); ray.setFromCamera(point, camera);
-      if (ray.intersectObject(asset.scene, true).length) talk();
+      touch(ray);
     }, options);
   }
   let disposed = false;
   const dispose = () => { if (disposed) return; disposed = true; lifetime.abort(); interaction?.abort(); chat?.dispose(); motion.dispose(); placement.signal?.removeEventListener('abort', dispose); disposeAsset(root); };
   placement.signal?.addEventListener('abort', dispose, { once: true });
-  return { root, update(dt) { motion.update(dt); chat?.layout(); }, greet: motion.greet, talk, closeChat: () => chat?.close(false), isActive: motion.isActive, bindInteraction, dispose };
+  return { root, update(dt, traveling) { if (forestMotion) forestMotion.update(dt, traveling); else motion.update(dt); chat?.layout(); }, greet: motion.greet, talk, touch,
+    setChatMood: mood => forestMotion?.setChatMood(mood), pose: motion.current,
+    closeChat: () => chat?.close(false), isActive: motion.isActive, bindInteraction, dispose };
 }

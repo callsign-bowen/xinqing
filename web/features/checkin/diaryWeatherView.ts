@@ -1,111 +1,312 @@
-import { AUTO_WEATHER_KEY, WEATHER_CONSENT_KEY, currentWeatherIsFresh, fetchLocalForecast, parseAutoWeather, weatherFromCode } from './diaryWeather.mjs'
+import {
+  AUTO_WEATHER_KEY, WEATHER_CONSENT_KEY, currentWeatherIsFresh,
+  fetchLocalForecast, nextWeatherSlot, parseAutoWeather, weatherFromCode
+} from './diaryWeather.mjs'
+import { normalizeWeatherSnapshot, type WeatherSnapshot } from './weatherSnapshot.mjs'
 import { todayKey } from './records.mjs'
 import { weatherIcon } from './weatherIcon'
+import './homeWeather.css'
 
 const MESSAGES: Record<string, string> = {
-  permission: '定位未开启。请在浏览器设置里允许定位，再重新获取。',
-  unsupported: '当前页面无法读取位置。请使用支持定位的浏览器，通过 HTTPS 或本机地址打开。',
-  location: '暂时没能取得位置，稍后可以再试。', timeout: '天气查询有些慢，稍后可以再试。',
-  network: '暂时连不上天气服务，稍后可以再试。', 'no-data': '暂时没有取得当前天气。'
+  permission: '浏览器未允许定位。你可以在网站权限里开启定位，再重新获取。',
+  prompt: '点击重新获取天气，按提示允许浏览器读取位置。',
+  unsupported: '当前页面无法读取位置。请通过 HTTPS 或本机地址打开。',
+  location: '暂时没能取得位置，稍后可以再试。',
+  timeout: '天气查询有些慢，稍后可以再试。',
+  network: '暂时连不上天气服务，稍后可以再试。',
+  'no-data': '暂时没有取得当前天气。'
 }
-const read = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
 
-/** Weather refreshes independently of the writer and never moves its insertion point. */
+function read(key: string) {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+function write(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch { /* Keep the preference in this session. */ }
+}
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, text = ''): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag)
+  node.textContent = text
+  return node
+}
+
+type DiarySelection = WeatherSnapshot | null | undefined
+type WeatherControl = {
+  root: HTMLElement
+  button: HTMLButtonElement
+  panel: HTMLElement
+  day?: string
+  entry?: DiarySelection
+}
+
+/** One permission and current weather request shared by both surfaces. */
 export function createDiaryWeather() {
   const forecasts = parseAutoWeather(read(AUTO_WEATHER_KEY))
-  let consent = read(WEATHER_CONSENT_KEY) === 'yes', offered = read(WEATHER_CONSENT_KEY) === 'no'
-  let pending = false, attemptedAt = 0, error = '', sequence = 0
-  let current: { day: string; root: HTMLElement; button: HTMLButtonElement; panel: HTMLElement } | null = null
-  function element(tag: string, text = '') { const el = document.createElement(tag); el.textContent = text; return el }
-  function active() {
-    const modal = current?.root.closest('.history-modal')
-    return document.visibilityState === 'visible' && !!current?.root.isConnected && (!modal || modal.classList.contains('history-modal-visible'))
+  let consent = read(WEATHER_CONSENT_KEY) === 'yes'
+  let pending = false
+  let verified = false
+  let error = ''
+  let sequence = 0
+  let controller: AbortController | undefined
+  let activeDay = todayKey()
+  let visibleSurface: 'home' | 'diary' | undefined
+  let updateTimer = 0
+  let lastActivation = -Infinity
+  let home: WeatherControl | undefined
+  let diary: WeatherControl | undefined
+
+  function resetRequest() {
+    sequence += 1
+    controller?.abort()
+    controller = undefined
+    pending = false
+    verified = false
+    error = ''
   }
-  function hidePanel() {
-    if (!current) return
-    current.panel.hidden = true; current.button.setAttribute('aria-expanded', 'false')
+
+  function stopAutomaticWeather() {
+    consent = false
+    resetRequest()
+    window.clearTimeout(updateTimer)
   }
-  function refresh() {
-    if (!current) return
-    const { day, button, panel } = current, isToday = day === todayKey()
-    const saved = forecasts[day], forecast = isToday && saved?.kind !== 'current' ? undefined : saved
+
+  function changePanel(view: WeatherControl, open: boolean) {
+    view.panel.hidden = !open
+    view.button.setAttribute('aria-expanded', String(open))
+    if (open) render(view)
+  }
+
+  function render(view: WeatherControl) {
+    const { button, panel, day, entry } = view
+    const isSavedEntry = entry !== undefined
+    const isLive = !isSavedEntry && (!day || day === activeDay)
+    const cached = forecasts[day || activeDay]
+    const forecast = isSavedEntry ? entry : isLive ? (consent && cached?.kind === 'current' ? cached : undefined) : cached
     const weather = forecast && weatherFromCode(forecast.code)
-    const stale = isToday && !!forecast && !currentWeatherIsFresh(forecast)
-    const label = weather ? (stale ? '上次' : '') + weather.label : pending && isToday ? '获取中' : !isToday ? '未记录' : error ? '未获取' : '待定位'
-    button.replaceChildren()
-    const icon = element('span'); icon.className = 'diary-weather-icon'; icon.setAttribute('aria-hidden', 'true'); icon.innerHTML = weatherIcon(weather ? forecast!.code : undefined, forecast?.isDay)
-    const text = element('span', label); text.className = 'diary-weather-label'
-    button.append(icon, text)
-    if (weather && !stale && Number.isFinite(forecast?.temperature)) {
-      const temperature = element('span', Math.round(forecast!.temperature!) + '°'); temperature.className = 'diary-weather-temperature'; button.append(temperature)
+    const stale = isLive && !!forecast && (!verified || !currentWeatherIsFresh(forecast))
+    const label = weather ? (stale ? '上次' : '') + weather.label :
+      !isLive ? '未记录' : pending ? '获取中…' : consent ? '待更新' : '当地天气'
+    const prefix = isSavedEntry ? '当时天气' : isLive ? '当地天气' : '当日天气记录'
+    const temperature = forecast?.temperature
+
+    const icon = element('span')
+    icon.className = 'diary-weather-icon'
+    icon.setAttribute('aria-hidden', 'true')
+    icon.innerHTML = weatherIcon(forecast?.code, forecast?.isDay)
+    const text = element('span', label)
+    text.className = 'diary-weather-label'
+    button.replaceChildren(icon, text)
+    if (weather && typeof temperature === 'number') {
+      const degrees = element('span', Math.round(temperature) + '°')
+      degrees.className = 'diary-weather-temperature'
+      button.append(degrees)
     }
     button.dataset.stale = String(stale)
-    button.setAttribute('aria-label', weather ? (isToday && !stale ? '当地当前天气：' : '记录的天气：') + weather.label + (Number.isFinite(forecast?.temperature) ? '，' + forecast!.temperature + '摄氏度' : '') : isToday ? '当地天气：' + label : '这一天未记录天气')
-    button.setAttribute('aria-busy', String(pending && isToday))
+    const description = weather && typeof temperature === 'number' ? label + '，' + temperature + '摄氏度' : label
+    button.setAttribute('aria-label', label === prefix ? label : prefix + '：' + description)
+    button.setAttribute('aria-busy', String(isLive && pending))
+    if (panel.hidden) return
+
     panel.replaceChildren()
-    if (weather) {
-      const stamp = forecast!.observedAt?.replace('T', ' ') || forecast!.retrievedAt.slice(0, 10)
-      panel.append(element('p', (isToday ? '当前天气 · ' : '当时天气 · ') + stamp))
-      if (Number.isFinite(forecast?.temperature)) panel.append(element('p', weather.label + ' · ' + forecast!.temperature + '℃'))
-      if (stale) panel.append(element('p', '这是上次获取的天气，正在等待更新。'))
-    } else if (!isToday) panel.append(element('p', '这一天没有保存天气，不会用今天的天气补写。'))
-    if (isToday && pending) panel.append(element('p', '正在读取位置和当前天气…'))
-    else if (isToday && error) panel.append(element('p', MESSAGES[error] || MESSAGES.network))
-    if (isToday && !consent) panel.append(element('p', '允许定位后，这里会自动显示天气图标、天气状态与气温。约 1 公里精度的坐标会发送给 Open-Meteo，本应用不保存坐标。'))
-    if (isToday && consent) panel.append(element('p', '页面打开时每 10 分钟更新；天气服务的当前状态来自约 15 分钟一档的模型数据。'))
-    const source = element('a', '天气数据：Open-Meteo') as HTMLAnchorElement
-    source.href = 'https://open-meteo.com/'; source.target = '_blank'; source.rel = 'noopener noreferrer'; panel.append(source)
-    if (isToday && !pending) {
-      const start = element('button', consent ? '重新获取天气' : '开启当地天气') as HTMLButtonElement; start.type = 'button'
+    if (weather && forecast) {
+      const stamp = forecast.observedAt?.replace('T', ' ') || forecast.retrievedAt.slice(0, 10)
+      panel.append(element('p', (isLive ? (stale ? '上次获取 · ' : '当前天气 · ') : prefix + ' · ') + stamp))
+      panel.append(element('p', weather.label + (typeof temperature === 'number' ? ' · ' + temperature + '℃' : '')))
+    } else if (!isLive) {
+      panel.append(element('p', isSavedEntry ? '这篇日记没有保存天气。' : '这一天没有天气记录。'))
+    }
+    if (isLive && pending) panel.append(element('p', '正在读取位置和当地天气…'))
+    if (isLive && error) {
+      const status = element('p', MESSAGES[error] || MESSAGES.network)
+      status.setAttribute('role', 'status')
+      panel.append(status)
+    }
+    if (isLive && !consent) {
+      panel.append(element('p', '开启后，首页和日记本会显示当地天气。只向 Open-Meteo 发送约 1 公里精度的坐标，日记只保存天气读数。'))
+    }
+    if (isLive && !pending) {
+      const start = element('button', consent ? '重新获取天气' : '启用定位天气')
+      start.type = 'button'
       start.addEventListener('click', () => {
-        consent = true; offered = true
-        try { localStorage.setItem(WEATHER_CONSENT_KEY, 'yes') } catch { /* Session preference still works. */ }
-        hidePanel(); void request(true)
-      }); panel.append(start)
+        consent = true
+        write(WEATHER_CONSENT_KEY, 'yes')
+        void request(true)
+      })
+      panel.append(start)
       if (consent) {
-        const stop = element('button', '停用自动天气') as HTMLButtonElement; stop.type = 'button'
+        const stop = element('button', '停用自动天气')
+        stop.type = 'button'
         stop.addEventListener('click', () => {
-          consent = false; offered = true; sequence++; pending = false; error = ''; attemptedAt = 0
-          try { localStorage.setItem(WEATHER_CONSENT_KEY, 'no') } catch { /* Session preference still works. */ }
-          hidePanel(); refresh()
-        }); panel.append(stop)
+          stopAutomaticWeather()
+          write(WEATHER_CONSENT_KEY, 'no')
+          changePanel(view, false)
+          view.button.focus()
+          refresh()
+        })
+        panel.append(stop)
+      }
+    }
+    if (isLive || weather) {
+      const source = element('a', '天气数据：Open-Meteo')
+      source.href = 'https://open-meteo.com/'
+      source.target = '_blank'
+      source.rel = 'noopener noreferrer'
+      panel.append(source)
+    }
+  }
+
+  function refresh() {
+    if (home) render(home)
+    if (diary?.root.isConnected) render(diary)
+  }
+
+  async function request(fromButton = false) {
+    if (!consent || pending) return
+    const day = todayKey()
+    const ticket = ++sequence
+    const requestController = new AbortController()
+    controller = requestController
+    activeDay = day
+    pending = true
+    verified = false
+    error = ''
+    refresh()
+    try {
+      if (!fromButton && navigator.permissions?.query) {
+        const permission = await navigator.permissions.query({ name: 'geolocation' }).catch(() => undefined)
+        if (ticket !== sequence || !consent) return
+        if (permission && permission.state !== 'granted') {
+          error = permission.state === 'denied' ? 'permission' : 'prompt'
+          return
+        }
+      }
+      const forecast = await fetchLocalForecast({
+        day, geolocation: navigator.geolocation, secureContext: window.isSecureContext, signal: requestController.signal
+      })
+      if (ticket !== sequence || !consent || todayKey() !== day) return
+      forecasts[day] = forecast
+      verified = true
+      write(AUTO_WEATHER_KEY, JSON.stringify(forecasts))
+    } catch (failure) {
+      if (ticket === sequence) error = (failure as {code?: string}).code || 'network'
+    } finally {
+      if (ticket === sequence) {
+        pending = false
+        controller = undefined
+        refresh()
+        syncWeather()
       }
     }
   }
-  async function request(force = false) {
-    if (!consent || pending || (!force && error === 'permission')) return
-    const day = todayKey(), ticket = ++sequence
-    pending = true; error = ''; attemptedAt = Date.now(); refresh()
-    try {
-      const forecast = await fetchLocalForecast({ day, geolocation: navigator.geolocation, secureContext: window.isSecureContext })
-      if (ticket !== sequence || !consent) return
-      forecasts[day] = forecast
-      try { localStorage.setItem(AUTO_WEATHER_KEY, JSON.stringify(forecasts)) } catch { /* Keep a session copy. */ }
-    } catch (failure) { if (ticket === sequence) error = (failure as {code?: string}).code || 'network' }
-    finally { if (ticket === sequence) { pending = false; refresh() } }
+
+  function syncWeather(force = false) {
+    window.clearTimeout(updateTimer)
+    const day = todayKey()
+    const dayChanged = day !== activeDay
+    if (dayChanged) {
+      activeDay = day
+      resetRequest()
+      refresh()
+    }
+    const diaryVisible = diary?.day === day && diary.root.isConnected && diary.root.closest('.history-modal-visible')
+    const nextSurface = document.hidden ? undefined : diaryVisible ? 'diary' : home?.root.getClientRects().length ? 'home' : undefined
+    const opened = nextSurface !== visibleSurface
+    visibleSurface = nextSurface
+    if (!consent || !visibleSurface) return
+    if (opened || dayChanged || force) void request()
+    // Check just after the provider's next data time while a live surface is open.
+    const now = Date.now()
+    updateTimer = window.setTimeout(() => syncWeather(true), nextWeatherSlot(now) - now + 1000)
   }
-  function maybeRefresh() {
-    if (!active() || !consent || current?.day !== todayKey() || pending || Date.now() - attemptedAt < 60000) return
-    if (!currentWeatherIsFresh(forecasts[current.day])) void request()
+
+  function resumeWeather() {
+    const now = Date.now()
+    // Visibility and focus usually arrive together when returning to the app.
+    const resumed = !document.hidden && now - lastActivation > 300
+    if (resumed) lastActivation = now
+    syncWeather(resumed)
   }
-  function mount(day: string) {
-    const root = element('div'); root.className = 'diary-weather-control'
-    const button = element('button') as HTMLButtonElement; button.type = 'button'; button.className = 'diary-weather'
-    const panel = element('div'); panel.className = 'diary-weather-panel'; panel.hidden = true; panel.id = 'diary-weather-details'
-    button.setAttribute('aria-expanded', 'false'); button.setAttribute('aria-controls', panel.id)
-    root.append(button, panel); current = {day, root, button, panel}; refresh()
-    button.addEventListener('click', () => { panel.hidden = !panel.hidden; button.setAttribute('aria-expanded', String(!panel.hidden)) })
-    root.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) { event.stopPropagation(); hidePanel(); button.focus() } })
-    queueMicrotask(() => {
-      if (current?.root !== root || !active() || day !== todayKey()) return
-      if (!consent && !offered) { offered = true; panel.hidden = false; button.setAttribute('aria-expanded','true') }
-      else maybeRefresh()
+
+  function createControl(variant: 'home' | 'diary', day?: string, entry?: DiarySelection) {
+    const root = element('div')
+    root.className = variant === 'home' ? 'home-weather-control' : 'diary-weather-control'
+    const button = element('button')
+    button.type = 'button'
+    button.className = variant === 'home' ? 'home-weather' : 'diary-weather'
+    const panel = element('div')
+    panel.className = variant === 'home' ? 'home-weather-panel' : 'diary-weather-panel'
+    panel.hidden = true
+    panel.id = variant + '-weather-details'
+    button.setAttribute('aria-expanded', 'false')
+    button.setAttribute('aria-controls', panel.id)
+    root.append(button, panel)
+    const view = { root, button, panel, day, entry }
+    button.addEventListener('click', () => changePanel(view, panel.hidden))
+    root.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || panel.hidden) return
+      event.stopPropagation()
+      changePanel(view, false)
+      button.focus()
     })
-    return root
+    render(view)
+    return view
   }
-  document.addEventListener('click', event => { if (current && !event.composedPath().includes(current.root)) hidePanel() })
-  document.addEventListener('visibilitychange', maybeRefresh)
-  window.addEventListener('focus', maybeRefresh); window.addEventListener('online', () => { attemptedAt = 0; maybeRefresh() })
-  window.setInterval(maybeRefresh, 60000)
-  return { mount }
+
+  const theme = document.getElementById('themeButton')
+  if (theme) {
+    home = createControl('home')
+    theme.before(home.root)
+    const homePage = theme.closest('.app')
+    if (homePage) {
+      new MutationObserver(() => {
+        if (home && !home.root.getClientRects().length) changePanel(home, false)
+        syncWeather()
+      }).observe(homePage, { attributes: true, attributeFilter: ['style'] })
+    }
+    queueMicrotask(() => syncWeather())
+  }
+  const journal = document.querySelector('.history-modal')
+  if (journal) new MutationObserver(() => syncWeather()).observe(journal, {
+    attributes: true, attributeFilter: ['class', 'data-book-view']
+  })
+  document.addEventListener('click', event => {
+    const path = event.composedPath()
+    for (const view of [home, diary]) {
+      if (view && !view.panel.hidden && !path.includes(view.root)) changePanel(view, false)
+    }
+  })
+  document.addEventListener('visibilitychange', resumeWeather)
+  window.addEventListener('focus', resumeWeather)
+  window.addEventListener('pageshow', event => { if (event.persisted) resumeWeather() })
+  window.addEventListener('pagehide', () => window.clearTimeout(updateTimer))
+  window.addEventListener('online', () => syncWeather(true))
+  window.addEventListener('storage', event => {
+    if (event.key !== WEATHER_CONSENT_KEY) return
+    if (event.newValue === 'yes') {
+      consent = true
+      syncWeather(true)
+    } else stopAutomaticWeather()
+    refresh()
+  })
+  return {
+    mount(day: string, entry?: DiarySelection) {
+      const view = createControl('diary', day, entry)
+      diary = view
+      queueMicrotask(() => syncWeather())
+      return {
+        root: view.root,
+        selectEntry(next: DiarySelection) {
+          if (view.entry === next) return
+          view.entry = next
+          render(view)
+        }
+      }
+    },
+    snapshot(day: string) {
+      const forecast = forecasts[day]
+      if (!consent || !verified || day !== todayKey() || !currentWeatherIsFresh(forecast)) return undefined
+      return normalizeWeatherSnapshot(forecast, day)
+    }
+  }
 }

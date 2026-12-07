@@ -1,0 +1,169 @@
+.lunar-footprint-trigger {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: var(--lunar-exploration-right, max(12px, env(safe-area-inset-right)));
+  inset-block-end: var(--lunar-exploration-bottom, max(16px, env(safe-area-inset-bottom)));
+  min-height: 44px;
+  padding: 0 15px;
+  border: 1px solid #b7d9efaa;
+  border-radius: 12px;
+  background: #121b2df0;
+  color: #f5f9ff;
+  font: 14px system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.lunar-footprint-markers {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.lunar-footprint-flag,
+.lunar-footprint-star {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  filter: drop-shadow(0 1px 2px #0b1020);
+}
+
+.lunar-footprint-flag {
+  z-index: 1;
+  width: 32px;
+  height: 33px;
+  border: 0;
+  padding: 0;
+  border-radius: 4px;
+  color: #fff3f2;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.lunar-footprint-flag i {
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - 1px);
+  height: 26px;
+  border-left: 2px solid currentColor;
+}
+
+.lunar-footprint-flag i::after {
+  content: '';
+  display: block;
+  width: 15px;
+  height: 12px;
+  background: #ed354a;
+  border: 1px solid #ffc2c4;
+  border-radius: 1px 4px 4px 1px;
+}
+
+
+.lunar-footprint-star {
+  min-width: 31px;
+  min-height: 31px;
+  margin-bottom: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #ffde81;
+  background: transparent;
+  font: 21px/1 system-ui, sans-serif;
+  -webkit-text-stroke: 1px #694928;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.lunar-footprint-trigger:focus-visible,
+.lunar-footprint-flag:focus-visible,
+.lunar-footprint-star:focus-visible {
+  outline: 2px solid #e9f6ff;
+  outline-offset: 3px;
+}
+
+.lunar-footprint-notice {
+  top: auto;
+  bottom: max(75px, calc(env(safe-area-inset-bottom) + 60px));
+}
+
+.lunar-footprint-card {
+  inset: 0;
+  width: min(434px, calc(100% - 24px), calc((100dvh - 20px) * .8));
+  height: min(578px, calc(100dvh - 20px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #a8c9f062;
+  border-radius: 20px;
+  color: #f3f8ff;
+  background: #14233d url('/scenes/lunar/footprint-card.webp') center / 100% 100% no-repeat;
+  box-shadow: 0 22px 65px #020a2899;
+  font: 14px/1.5 system-ui, sans-serif;
+  touch-action: auto;
+}
+
+.lunar-footprint-card::backdrop { background: #071027a8; }
+
+.lunar-footprint-panel {
+  position: absolute;
+  inset: 18% 13.5% 22%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  text-shadow: 0 1px 5px #0e1f3b;
+}
+.lunar-footprint-card h2 { margin: 1px 0 8px; font-size: 19px; line-height: 1.2; }
+.lunar-footprint-content {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b7d2ee99 #0d1f3a33;
+}
+.lunar-footprint-card textarea {
+  display: block;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid #abc8eee0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px;
+  color: #f3f8ff;
+  background: #0a173d64;
+  resize: vertical;
+}
+.lunar-footprint-card textarea::placeholder { color: #e4efffbe; }
+.lunar-footprint-sharing { margin: 6px 0; color: #e6efff; font-size: 12px; }
+.lunar-footprint-error { margin: 0; color: #ffebbb; }
+.lunar-footprint-original {
+  margin: 0;
+  padding: 8px 9px;
+  border-radius: 7px;
+  background: #101e3970;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lunar-footprint-card footer { display: flex; justify-content: flex-end; gap: 6px; margin-top: 7px; }
+.lunar-footprint-card button {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #b5c9e7d9;
+  border-radius: 8px;
+  color: inherit;
+  background: #122645dc;
+  font: inherit;
+  cursor: pointer;
+}
+.lunar-footprint-card button[type=submit] { background: #345885; }
+.lunar-footprint-card :is(button, textarea):focus-visible { outline: 2px solid #fff4ac; outline-offset: 1px; }
+.lunar-footprint-card button:disabled { opacity: .55; cursor: default; }
+
+@media (max-height: 440px) {
+  .lunar-footprint-card { width: min(410px, calc(100% - 20px)); }
+  .lunar-footprint-panel { inset: 14% 13.5% 15%; }
+  .lunar-footprint-card textarea { max-height: 90px; }
+  .lunar-footprint-card h2 { font-size: 16px; }
+}
+

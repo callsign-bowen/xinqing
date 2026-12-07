@@ -1,45 +1,56 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { greetingFor } from './greeting.ts'
+import { greetingFor, isCurrentGreeting } from './greeting.ts'
 
-test('按时段选择问候，同一天内保持稳定', () => {
-  const morning = new Date(2026, 10, 12, 8, 30)
-  assert.equal(greetingFor(morning), greetingFor(new Date(2026, 10, 12, 10, 0)))
-  assert.match(greetingFor(morning), /早/)
-  assert.match(greetingFor(new Date(2026, 10, 12, 15, 0)), /下午好/)
-  assert.match(greetingFor(new Date(2026, 10, 12, 22, 0)), /晚上|还没睡|在的/)
-})
+const at = (hour, minute = 0, second = 0) => new Date(2026, 10, 25, hour, minute, second)
 
-test('跨天轮换，不是每次都是同一句', () => {
-  const lines = new Set()
-  for (let day = 0; day < 8; day += 1) lines.add(greetingFor(new Date(2026, 10, 1 + day, 9, 0)))
-  assert.ok(lines.size >= 2)
-})
-
-test('有称呼时替换，没有称呼时不留占位符', () => {
-  const named = []
-  const plain = []
-  for (let day = 0; day < 40; day += 1) {
-    const date = new Date(2026, 8, 1 + day, 21, 0)
-    named.push(greetingFor(date, { nickname: 'Amber' }))
-    plain.push(greetingFor(date, { nickname: null }))
-  }
-  assert.ok(named.some(line => line.includes('Amber')))
-  for (const line of [...named, ...plain]) {
-    assert.doesNotMatch(line, /\{name\}/)
-    assert.ok(line.trim().length > 0)
+test('以设备当地时间判定四个时段，交界分钟归入下一时段', () => {
+  const cases = [
+    [at(0), '晚上好，一天快要收尾啦。'],
+    [at(5, 59, 59), '晚上好，一天快要收尾啦。'],
+    [at(6), '早呀，新的一天开始啦。'],
+    [at(11, 29, 59), '早呀，新的一天开始啦。'],
+    [at(11, 30), '中午好呀，有没有好好吃饭？'],
+    [at(13, 59, 59), '中午好呀，有没有好好吃饭？'],
+    [at(14), '下午好，今天过得还好吗？'],
+    [at(18, 29, 59), '下午好，今天过得还好吗？'],
+    [at(18, 30), '晚上好，一天快要收尾啦。'],
+    [at(23, 59, 59), '晚上好，一天快要收尾啦。']
+  ]
+  for (const [date, expected] of cases) {
+    assert.equal(greetingFor(date, { random: () => 0 }), expected, date.toTimeString())
   }
 })
 
-test('全年各时段空昵称无错标点，不预设忙累或强制追问',()=>{
-  for(let day=0;day<366;day++) for(const hour of [7,14,22]) for(const nickname of [null,'','  ']){
-    const line=greetingFor(new Date(2026,0,1+day,hour),{nickname})
-    assert.doesNotMatch(line,/，。|，，|[?？]|辛苦|还没睡|忙到|累了/)
-    assert.ok(line.length>0)
+test('每个时段可抽到该时段全部原句，跨时段的词条互不混用', () => {
+  const periods = [
+    [at(8), 10, '早上好，希望今天能有一件让你轻松的小事。'],
+    [at(12), 8, '午间安，不用逼着自己一直紧绷着。'],
+    [at(15), 8, '下午安，琐碎的小事也可以和我说。'],
+    [at(21), 8, '辛苦了一天，在这里可以卸下一点疲惫。']
+  ]
+  const seen = new Set()
+  for (const [date, count, last] of periods) {
+    for (let index = 0; index < count; index++) {
+      const line = greetingFor(date, { random: () => (index + 0.5) / count })
+      assert.equal(isCurrentGreeting(date, line), true)
+      assert.equal(seen.has(line), false, line)
+      seen.add(line)
+    }
+    assert.equal(greetingFor(date, { random: () => 0.999 }), last)
   }
-})
-test('空昵称具体回归：11 月 16 日夜间；有昵称仍完整显示',()=>{
-  assert.equal(greetingFor(new Date(2026,10,16,20),{}),'晚上好。')
-  assert.equal(greetingFor(new Date(2026,10,16,20),{nickname:'测试称呼'}),'晚上好，测试称呼。')
+  assert.equal(seen.size, 34)
+  assert.equal(isCurrentGreeting(at(12), '下午好。'), false)
+  assert.equal(isCurrentGreeting(at(21), '晚上好，想说的时候就说。'), false)
 })
 
+test('连续开场跳过上次那一句，并允许它在之后再被抽中', () => {
+  const date = at(12)
+  const random = () => 0
+  const first = greetingFor(date, { random })
+  const second = greetingFor(date, { previous: first, random })
+  assert.equal(first, '中午好呀，有没有好好吃饭？')
+  assert.equal(second, '到午休的时候啦。')
+  assert.equal(greetingFor(date, { previous: second, random }), first)
+  assert.equal(greetingFor(at(15), { previous: first, random }), '下午好，今天过得还好吗？')
+})

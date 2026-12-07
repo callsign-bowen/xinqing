@@ -1,5 +1,6 @@
 /** 记录的日期和照片。纯数据，方便首页和服务器用同一套规则。 */
 import { DIARY_MASCOTS } from './mascotIds.mjs'
+import { normalizeWeatherSnapshot } from './weatherSnapshot.mjs'
 export const MAX_PHOTOS = 5
 export const MAX_DIARY_TEXT = 50000
 
@@ -70,15 +71,18 @@ export function normalizeRecord(row, now = new Date()) {
   const day = (typeof row.day === 'string' && partsFromDay(row.day) ? row.day : '') || dayFromDateText(row.date, now) || todayKey(now)
   const parts = partsFromDay(day)
   if (!parts) return null
+  const weather = normalizeWeatherSnapshot(row.weather, day)
   return {
     id: row.id ?? Date.now(),
     day: parts.day,
     date: parts.date,
     weekday: parts.weekday,
     emotion: typeof row.emotion === 'string' && row.emotion ? row.emotion : '未选择',
+    ...((row.source === 'home' || row.source === 'diary') ? { source: row.source } : {}),
     // Older entries did not capture an IP. Never infer their IP from today's selection.
     ...(DIARY_MASCOTS.includes(row.mascotId) ? { mascotId: row.mascotId } : {}),
     ...(typeof row.moodPosition === 'number' && Number.isFinite(row.moodPosition) ? { moodPosition: Math.max(0, Math.min(100, row.moodPosition)) } : {}),
+    ...(weather ? { weather } : {}),
     text: typeof row.text === 'string' ? row.text.slice(0, MAX_DIARY_TEXT) : '',
     images,
     image: images[0] || null

@@ -11,9 +11,11 @@ export const chatPageFeature = {
         if (!aiPage) return;
 
         function showAIPage() {
+          const wasVisible = aiPage.classList.contains("ai-page-visible");
           if (homePage) homePage.style.display = "none";
           if (reportPage) reportPage.classList.remove("report-visible");
           aiPage.classList.add("ai-page-visible");
+          if (!wasVisible) ctx.events.emit('chat.opened', undefined);
         }
 
         function hideAIPage() {

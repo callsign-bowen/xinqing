@@ -6,30 +6,24 @@
  *   待机   Idle 循环，每 10～20 秒随机来一个小动作（看地球、看表、伸懒腰、拍头盔、踢月尘）
  *   聊天   你在打字 → Listen；等回复 → Think；回复出来 → Talk 一会儿，再回待机
  *   遨游   不聊天时每 20～40 秒：蹬地起跳 → 漂浮着沿弧线飘到营地附近另一个点 → 落地缓冲
- *   被戳   戳头盔 / 戳身体 / 戳手（击掌）各有反应；飘在空中被戳会在空中转一圈；3 秒内连戳 3 下会假装生气
+ *   被戳   点头回应；连戳时低位挥手。漂浮时也可以回应，保持原飞行路线
  *   赶路   点地面上的某个位置，他立刻飘过去（比闲逛快），到了就把那里当成新的“家”，聊天时也待在那儿
  */
 import * as THREE from 'three';
 
-export type ChatMood = 'idle' | 'listen' | 'think' | 'talk';
+import { createCompanionMotion, type ChatMood, type SceneCompanion } from './companionMotion';
+import { createCompanionTouch } from './companionTouch';
+import { createIndexedGroundSampler, placeAlongRoute } from './sceneNavigation';
 
-export interface AstronautBrain {
-  update(time: number): void;
-  greet(): void;
-  /** 被戳到的位置（世界坐标）。返回这次的反应名，方便调试。 */
-  poke(point: THREE.Vector3): string;
-  setChat(mood: ChatMood): void;
-  /** 让他赶往地面上的某一点；返回 false 表示太近或不能去 */
-  goTo(point: THREE.Vector3): boolean;
-  /** 是否还在去目的地的路上（起跳 / 飞行 / 落地） */
-  traveling(): boolean;
-  /** 现在在做什么：给表情用 */
-  activity(): { clip: string; elapsed: number; mood: ChatMood; spinning: boolean };
-  dispose(): void;
+export interface AstronautBrain extends SceneCompanion {
+  activity(): { clip: string; elapsed: number; mood: ChatMood };
+  setExploring(active: boolean, resumeAt?: THREE.Vector3): void;
+  updateExploration(dt: number, moving: boolean): void;
+  groundHeight(x: number, z: number): number | undefined;
 }
 
 const FIDGETS = ['Idle_LookEarth', 'Idle_CheckWrist', 'Idle_Stretch', 'Idle_PatHelmet', 'Idle_KickDust'];
-const LOOPS = new Set(['Idle', 'Listen', 'Think', 'Talk', 'Float_Loop']);
+const LOOPS = new Set(['Idle', 'Listen', 'Think', 'Talk', 'Float_Loop', 'Poke_WaveLow', 'Poke_FloatWaveLow']);
 const FLOAT_SPEED = .55;      // 米/秒（自己闲逛）
 const RUSH_SPEED = 1.1;       // 米/秒（你点了地面让他赶过去）
 const FLOAT_HEIGHT = .75;     // 弧线最高处离地
@@ -39,39 +33,29 @@ type Phase =
   | { kind: 'ground' }
   | { kind: 'oneshot'; name: string; until: number }
   | { kind: 'takeoff'; until: number; from: THREE.Vector3; to: THREE.Vector3; speed: number }
-  | { kind: 'travel'; start: number; duration: number; from: THREE.Vector3; to: THREE.Vector3; height: number; spin?: { start: number } }
+  | { kind: 'travel'; start: number; duration: number; from: THREE.Vector3; to: THREE.Vector3; height: number }
   | { kind: 'land'; until: number };
 
 export function createAstronautBrain(options: {
   root: THREE.Object3D;
   clips: THREE.AnimationClip[];
   /** 地面（用来量落点高度） */
-  ground: THREE.Object3D;
+  ground: readonly THREE.Object3D[];
   /** 相机位置：聊天和被戳时转身面向你 */
   camera: THREE.Vector3;
   /** 营地附近可以飘过去的落点（x, z），第一个是“家” */
   spots: Array<[number, number]>;
 }): AstronautBrain {
   const { root } = options;
-  const mixer = new THREE.AnimationMixer(root);
-  const actions = new Map<string, THREE.AnimationAction>();
-  for (const clip of options.clips) {
-    const action = mixer.clipAction(clip);
-    if (!LOOPS.has(clip.name)) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; }
-    actions.set(clip.name, action);
-  }
-  const clipLength = (name: string) => actions.get(name)?.getClip().duration ?? 1;
-
-  const ray = new THREE.Raycaster();
-  const groundY = (x: number, z: number) => {
-    ray.set(new THREE.Vector3(x, 6, z), new THREE.Vector3(0, -1, 0));
-    return (ray.intersectObject(options.ground, true)[0]?.point.y ?? 0) + .012;
-  };
+  const motion = createCompanionMotion(root, options.clips, LOOPS);
+  const touch = createCompanionTouch(motion.duration);
+  const clipLength = (name: string) => motion.duration(name) ?? 1;
+  const sampleGround = createIndexedGroundSampler(options.ground, 1400, .012);
+  const groundY = (x: number, z: number) => sampleGround(x, z) ?? .012;
   const spots = options.spots.map(([x, z]) => new THREE.Vector3(x, groundY(x, z), z));
   const home = spots[0].clone();
   let userUntil = -Infinity; // 你指挥过以后，这段时间里他不自己乱跑
 
-  let current: THREE.AnimationAction | undefined;
   let activityClip = 'Idle', activityStart = 0;
   let phase: Phase = { kind: 'ground' };
   let mood: ChatMood = 'idle';
@@ -82,23 +66,11 @@ export function createAstronautBrain(options: {
   let lastTime = 0;
   let yaw = root.rotation.y;
   let targetYaw = yaw;
-  let spinOffset = 0;
-  const pokes: number[] = [];
-  // 手掌判定点：手腕 + 中指根。这个小人的手套很大，只看手腕会漏掉戳在手指上的情况。
-  const handBones = ['LeftHand', 'RightHand', 'LeftHandMiddle1', 'RightHandMiddle1']
-    .map(name => root.getObjectByName(`mixamorig${name}`) ?? root.getObjectByName(`mixamorig:${name}`))
-    .filter(Boolean) as THREE.Object3D[];
+  let exploring = false;
+  const local = new THREE.Vector3();
 
-  function play(name: string, fade = .35) {
-    const next = actions.get(name);
-    if (!next) return;
-    if (next === current && LOOPS.has(name)) return;
-    next.reset();
-    next.enabled = true;
-    next.setEffectiveWeight(1);
-    next.play();
-    if (current && current !== next) current.crossFadeTo(next, fade, false);
-    current = next;
+  function play(name: string, fade = .35, restart = false) {
+    if (!motion.play(name, fade, restart)) return;
     activityClip = name; activityStart = lastTime;
   }
 
@@ -122,6 +94,7 @@ export function createAstronautBrain(options: {
   }
 
   function startTravel(time: number, to: THREE.Vector3, speed = FLOAT_SPEED) {
+    touch.clear();
     phase = { kind: 'takeoff', until: time + (speed > FLOAT_SPEED ? .45 : .62), from: root.position.clone(), to: to.clone(), speed };
     play('Float_JumpOff', .25);
     targetYaw = Math.atan2(to.x - root.position.x, to.z - root.position.z);
@@ -130,6 +103,7 @@ export function createAstronautBrain(options: {
   function atHome() { return root.position.distanceTo(home) < .3; }
 
   function oneshot(time: number, name: string, fade = .2) {
+    touch.clear();
     phase = { kind: 'oneshot', name, until: time + clipLength(name) - .15 };
     play(name, fade);
   }
@@ -139,10 +113,16 @@ export function createAstronautBrain(options: {
   function update(time: number) {
     const dt = Math.max(0, Math.min(time - lastTime, .1));
     lastTime = time;
+    if (exploring) return;
+    const response = touch.current();
 
     switch (phase.kind) {
       case 'ground': {
         const base = baseClip(time);
+        if (response) {
+          if (response.start || activityClip !== response.name) play(response.name, .16, response.start);
+          break;
+        }
         if (mood !== 'idle') {
           // 聊天时：不在家就先飘回来，在家就面向你
           if (!atHome()) { startTravel(time, home); break; }
@@ -180,18 +160,20 @@ export function createAstronautBrain(options: {
         break;
       case 'travel': {
         const s = Math.min(1, (time - phase.start) / phase.duration);
-        const e = s * s * (3 - 2 * s);
-        root.position.lerpVectors(phase.from, phase.to, e);
-        root.position.y += Math.sin(Math.PI * s) * (phase.height + .08 * Math.sin(time * 1.7));
-        if (phase.spin) {
-          // 被戳：在空中慢悠悠转一整圈
-          const k = Math.min(1, (time - phase.spin.start) / 1.6);
-          spinOffset = Math.PI * 2 * (k * k * (3 - 2 * k));
-          if (k >= 1) { phase.spin = undefined; spinOffset = 0; play('Float_Loop', .4); }
+        placeAlongRoute(root.position, phase.from, phase.to, s);
+        if (s < 1) {
+          const ground = sampleGround(root.position.x, root.position.z);
+          root.position.y = Math.max(root.position.y, ground ?? root.position.y)
+            + Math.sin(Math.PI * s) * (phase.height + .08 * Math.sin(time * 1.7));
         }
         if (s >= 1) {
+          touch.clear();
           phase = { kind: 'land', until: time + clipLength('Float_Land') - .1 };
           play('Float_Land', .2);
+        } else if (response) {
+          if (response.start || activityClip !== response.name) play(response.name, .16, response.start);
+        } else {
+          play('Float_Loop', .21);
         }
         break;
       }
@@ -205,48 +187,37 @@ export function createAstronautBrain(options: {
         break;
     }
 
-    // 平滑转身；空中被戳的那一圈叠加在朝向上
     yaw += wrapAngle(targetYaw - yaw) * Math.min(1, dt * TURN_SPEED);
-    root.rotation.set(0, yaw + spinOffset, 0);
-    mixer.update(dt);
+    root.rotation.set(0, yaw, 0);
+    motion.update(dt);
+    touch.update(dt);
   }
 
   function poke(point: THREE.Vector3): string {
-    const time = lastTime;
-    // 漂浮中被戳：翻个跟头，继续飘
-    if (phase.kind === 'travel') {
-      phase.spin = { start: time };
-      play('Poke_Spin', .15);
-      return 'Poke_Spin';
+    if (phase.kind === 'takeoff' || phase.kind === 'land') return '';
+    const floating = phase.kind === 'travel';
+    const name = floating ? touch.tap('Poke_FloatNod', 'Poke_FloatWaveLow') : touch.tap('Poke_Nod', 'Poke_WaveLow');
+    if (!floating && name) {
+      phase = { kind: 'ground' };
+      if (name === 'Poke_Nod') {
+        faceCamera();
+        targetYaw += THREE.MathUtils.clamp(root.worldToLocal(local.copy(point)).x * .35, -.16, .16);
+      }
+      nextFidget = lastTime + 10 + Math.random() * 8;
     }
-    if (phase.kind !== 'ground' && phase.kind !== 'oneshot') return '';
-    // 正在“生气”：再戳也不理，等他自己回头和好
-    if (phase.kind === 'oneshot' && phase.name === 'Poke_Pout') return '';
-    pokes.push(time);
-    while (pokes.length && time - pokes[0] > 3) pokes.shift();
-    faceCamera();
-    let name: string;
-    if (pokes.length >= 3) {
-      name = 'Poke_Pout';
-      pokes.length = 0;
-    } else {
-      const local = root.worldToLocal(point.clone());
-      const nearHand = handBones.some(bone => bone.getWorldPosition(new THREE.Vector3()).distanceTo(point) < .16);
-      name = nearHand ? 'Poke_HighFive' : local.y > .52 ? 'Poke_Head' : 'Poke_Body'; // 头盔从模型高度 0.52 往上
-    }
-    oneshot(time, name, .12);
-    nextFidget = time + 10 + Math.random() * 8;
     return name;
   }
 
   function goTo(point: THREE.Vector3): boolean {
     const time = lastTime;
-    const to = new THREE.Vector3(point.x, groundY(point.x, point.z), point.z);
+    const to = point.clone();
+    to.y += .012;
     const flat = Math.hypot(to.x - root.position.x, to.z - root.position.z);
     home.copy(to);
     userUntil = time + 90;
     nextWander = time + 90;
     if (phase.kind === 'travel' || phase.kind === 'takeoff') {
+      touch.clear();
       // 半路改主意：从空中当前位置直接改飞新目标
       const from = root.position.clone();
       phase = { kind: 'travel', start: time, duration: travelFor(from, to, RUSH_SPEED), from, to, height: Math.max(.15, arcHeight(from, to) * .6) };
@@ -261,9 +232,36 @@ export function createAstronautBrain(options: {
 
   play('Idle', 0);
   return {
+    root,
     goTo,
+    groundHeight: sampleGround,
+    setExploring(active, resumeAt) {
+      exploring = active;
+      touch.clear();
+      phase = { kind: 'ground' };
+      if (active) {
+        play('Idle', 0);
+        motion.update(0);
+      } else {
+        home.copy(resumeAt ?? spots[0]);
+        root.position.copy(home);
+        if (resumeAt) targetYaw = root.rotation.y;
+        else faceCamera();
+        yaw = targetYaw;
+        root.rotation.set(0, yaw, 0);
+        userUntil = lastTime + 12;
+        nextWander = lastTime + 20;
+        nextFidget = lastTime + 8;
+        play(baseClip(lastTime), 0);
+        motion.update(0);
+      }
+    },
+    updateExploration(dt, moving) {
+      play(moving ? 'Float_Loop' : 'Idle', .24);
+      motion.update(dt);
+    },
     traveling: () => phase.kind === 'takeoff' || phase.kind === 'travel' || phase.kind === 'land',
-    activity: () => ({ clip: activityClip, elapsed: lastTime - activityStart, mood, spinning: phase.kind === 'travel' && Boolean(phase.spin) }),
+    activity: () => ({ clip: activityClip, elapsed: lastTime - activityStart, mood }),
     update,
     greet() {
       if (phase.kind === 'ground' || phase.kind === 'oneshot') { faceCamera(); oneshot(lastTime, 'Wave', .25); }
@@ -274,11 +272,8 @@ export function createAstronautBrain(options: {
       if (next === 'idle' && mood === 'talk' && lastTime < talkUntil) return; // 话还没说完
       mood = next; moodSince = lastTime;
       if (next === 'talk') talkUntil = lastTime + 6;
-      if (phase.kind === 'ground' && next !== 'idle' && atHome()) { faceCamera(); play(baseClip(lastTime), .4); }
+      if (phase.kind === 'ground' && !touch.current() && next !== 'idle' && atHome()) { faceCamera(); play(baseClip(lastTime), .4); }
     },
-    dispose() {
-      mixer.stopAllAction();
-      mixer.uncacheRoot(root);
-    },
+    dispose: motion.dispose,
   };
 }

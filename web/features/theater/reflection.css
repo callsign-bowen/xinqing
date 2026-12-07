@@ -1,0 +1,52 @@
+.theater-reflection {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line, #dfd3c5);
+  border-radius: 16px;
+  background: var(--bg, #f8f2e9);
+  color: var(--text, #302821);
+  font: 14px/1.55 system-ui, sans-serif;
+}
+.theater-reflection[hidden], .theater-reflection [hidden] { display: none !important; }
+.theater-reflection :is(p, h3) { margin: 0 0 8px; }
+.theater-reflection h3 { font-size: 16px; }
+.theater-reflection button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line, #dfd3c5);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--soft, #f0e5d6);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.theater-reflection :is(button, textarea):focus-visible { outline: 2px solid var(--primary, #795f42); outline-offset: 2px; }
+.theater-reflection button:disabled { opacity: .5; cursor: default; }
+.theater-reflection label { display: grid; gap: 6px; }
+.theater-reflection textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line, #dfd3c5);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--bg, #fffaf3);
+  font: inherit;
+  resize: vertical;
+}
+.theater-review-lines, .theater-review-options { display: grid; gap: 6px; margin-bottom: 8px; }
+.theater-review-lines { max-height: 28dvh; overflow: auto; padding: 3px; }
+.theater-review-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.theater-review-actions > .theater-review-actions { justify-content: flex-end; margin-top: 0; margin-inline-start: auto; }
+.theater-review-original { overflow-wrap: anywhere; }
+.theater-review-status:empty { display: none; }
+.theater-reflection[data-step='complete'] {
+  display: grid;
+  place-items: center;
+  min-height: min(48dvh, 360px);
+  text-align: center;
+}
+.theater-reflection[data-step='complete'] p { margin: 0; font-size: clamp(17px, 4.8vw, 25px); font-weight: 500; }
+.theater-sheet:has(> .theater-reflection[data-step='complete']) > :not(.theater-head, .theater-reflection) { display: none !important; }
+.theater-sheet:has(> .theater-reflection[data-step]:not([data-step='prompt'])) > :is(.theater-controls, .theater-episodes) { display: none !important; }

@@ -25,6 +25,7 @@
 .diary-save-row{display:flex;align-items:center;justify-content:flex-end;gap:9px;min-height:38px;padding-top:3px}
 .diary-draft-status{flex:1;min-width:0;margin:0;padding-left:2px;color:#978767;font:inherit;font-size:11px;line-height:1.6;letter-spacing:.3px}
 .diary-toolbar .diary-header-save{display:block;flex:none;width:auto;min-width:60px;height:32px;min-height:32px;margin:0;padding:5px 13px;border:1px solid #ac95625c;border-radius:999px;background:#d8c79e40;color:#7d6238;font:inherit;font-size:12px;letter-spacing:1px}
+.diary-toolbar .diary-encourage{flex:none;min-height:36px;padding:4px 9px;border:1px solid #ac95625c;border-radius:999px;background:#f4e8cf;color:#6c512d;white-space:nowrap;letter-spacing:0}
 .diary-toolbar button,.diary-turn button,.diary-edit{font:inherit;border:0;background:none;color:#78603e;border-radius:0;min-height:44px;padding:8px 9px;cursor:pointer;font-size:13px;letter-spacing:1px}
 .diary-toolbar button:hover,.diary-turn button:hover:not(:disabled){color:#403322;text-decoration:underline;text-underline-offset:6px}
 .diary-toolbar button:disabled,.diary-turn button:disabled{opacity:.28;cursor:default}
@@ -57,6 +58,9 @@
 .diary-meta-subline{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:7px;min-height:44px;font-size:12px;color:#927a52;white-space:nowrap}
 .diary-weather{font:inherit;color:inherit;border:0;border-radius:0;background:transparent;min-height:32px;max-width:94px;padding:0 2px;cursor:pointer;color-scheme:light}
 .diary-weather-control{position:relative;line-height:1.5}
+.diary-edit-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.diary-edit-top .diary-weather{display:inline-flex;align-items:center;gap:4px;max-width:none}
+.diary-edit-top .diary-weather-panel{z-index:5}
 .diary-toolbar .diary-weather-control{position:static}
 .diary-toolbar .diary-weather{display:inline-flex;align-items:center;gap:3px;font-size:12px;letter-spacing:0;min-height:44px;padding:2px 0;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .diary-weather-icon{display:block;flex:none;width:15px;height:17px}.diary-weather-icon svg{display:block;width:100%;height:100%}
@@ -150,6 +154,8 @@ html:has(.diary-modal.history-modal-visible),body:has(.diary-modal.history-modal
 .diary-flow-window::-webkit-scrollbar{display:none}
 .diary-flow-track{position:relative;box-sizing:border-box;width:100%;height:100%;column-count:1;column-gap:48px;column-fill:auto;overflow:visible;overflow-wrap:anywhere}
 .diary-flow-track>.diary-mood-stickers{break-inside:avoid;page-break-inside:avoid;margin:0 0 18px;padding:0 0 2px}
+.diary-checkin-mood{display:table;margin:0 0 6px;padding:2px 9px;border:1px solid #d3bfa1;border-radius:12px;color:#5e4b34;font-size:14px;line-height:1.5;break-inside:avoid}
+.diary-checkin-mood:has(+ .diary-inline-editor){break-after:avoid}
 .diary-inline-editor{display:block;min-height:1.95em;margin:0 0 8px;padding:0;border:0;border-radius:0;outline:none;background:none;box-shadow:none;resize:none;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;font:400 22px/1.95 'Nuo Paper Script','Kaiti SC','STKaiti','KaiTi',serif;letter-spacing:.5px;color:#51432e;cursor:text;break-inside:auto;orphans:1;widows:1;caret-color:#79603e;-webkit-user-select:text;user-select:text}
 .diary-modal .diary-inline-editor:focus-visible{outline:none}
 .diary-inline-editor.diary-with-inline-pen{caret-color:transparent}

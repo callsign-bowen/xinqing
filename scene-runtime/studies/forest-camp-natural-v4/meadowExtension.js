@@ -179,7 +179,7 @@ function riverGeometry(profile) {
   const geometry = new THREE.BufferGeometry(); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geometry.setIndex(indices); geometry.computeVertexNormals(); geometry.computeBoundingSphere(); return geometry;
 }
 
-export function createExpandedMeadow({ scene, terrain, water, grassAssets, geometries, materials, textures }) {
+export function createExpandedMeadow({ scene, terrain, water, grassAssets, geometries, materials, textures, compact = false }) {
   const profile = createMeadowProfile(terrain, water), texture = grassTexture(); textures.add(texture);
   const meshGeometry = groundGeometry(profile); geometries.add(meshGeometry);
   const groundMaterial = gentleHaze(new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: 1, side: THREE.DoubleSide })); materials.add(groundMaterial);
@@ -201,12 +201,14 @@ export function createExpandedMeadow({ scene, terrain, water, grassAssets, geome
       buckets.get(key).push({ x, y: y - .015, z, rotation: hash(ix, iz, 4) * Math.PI * 2, width: (near ? 2.7 : 1.85) * (.9 + hash(ix, iz, 6) * .2), height: .72 + hash(ix, iz, 7) * .22 }); count++;
     }
   }
-  addTufts(82, .68, 0, 82); addTufts(MEADOW_RADIUS - 1, 2.1, 82, MEADOW_RADIUS - 1);
+  addTufts(82, compact ? 1.38 : .68, 0, 82);
+  addTufts(MEADOW_RADIUS - 1, compact ? 3.1 : 2.1, 82, MEADOW_RADIUS - 1);
   const grassMeshes = [], position = new THREE.Vector3(), scale = new THREE.Vector3(), rotation = new THREE.Quaternion(), matrix = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
   for (const [key, records] of buckets) {
     const mesh = new THREE.InstancedMesh(grassAssets.distantGeometry, distantMaterial, records.length); mesh.name = `Expanded meadow turf | ${key}`;
+    if (compact) mesh.userData.turfCount = records.length;
     records.forEach((record, i) => { position.set(record.x, record.y, record.z); rotation.setFromAxisAngle(up, record.rotation); scale.set(record.width, record.height, record.width); matrix.compose(position, rotation, scale); mesh.setMatrixAt(i, matrix); });
     mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); mesh.boundingSphere.radius += 1; mesh.castShadow = false; mesh.userData.meadowAssets = assets; grassMeshes.push(mesh); scene.add(mesh);
   }
-  return { ground, water: river, grassMeshes, stats: { radius: MEADOW_RADIUS, grassPatches: count, grassChunks: grassMeshes.length, groundTriangles: meshGeometry.index.count / 3, sourceBounds: [profile.xmin, profile.xmax, profile.qmin, profile.qmax] } };
+  return { ground, water: river, grassMeshes, height: profile.height, riverCenter: profile.centerZ, riverHeight: profile.waterHeight, stats: { radius: MEADOW_RADIUS, grassPatches: count, grassChunks: grassMeshes.length, groundTriangles: meshGeometry.index.count / 3, sourceBounds: [profile.xmin, profile.xmax, profile.qmin, profile.qmax] } };
 }

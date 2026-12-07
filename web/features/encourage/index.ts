@@ -1,6 +1,7 @@
 // @ts-nocheck
 /** 功能构件：encourage。只通过 ctx 与外界通信，不 import 其它 features。 */
 import type { AppContext } from '../../kernel/context'
+import { activeAccount, consumeAccountEntry } from '../../kernel/account-records'
 import { dailyEncouragement, shanghaiDay } from './calendar'
 
 export const encourageFeature = {
@@ -42,6 +43,9 @@ export const encourageFeature = {
           modal.innerHTML = '<div class="encourage-card" role="dialog" aria-modal="true" aria-label="今日鼓励"><span class="encourage-cat" aria-hidden="true">' + face40 + '</span><p class="encourage-message"></p><p class="encourage-signature">—— 来自Nuo · 今日份温柔</p><button class="encourage-confirm" type="button">收到</button></div>';
           home.appendChild(modal);
           const messageElement = modal.querySelector(".encourage-message");
+          const confirm = modal.querySelector(".encourage-confirm");
+          let diaryTrigger;
+          let diaryObserver;
 
           const LINE_KEY = "nuo_encourage_line";
 
@@ -59,15 +63,37 @@ export const encourageFeature = {
             if (markSeen) { try { localStorage.setItem("nuo_encourage_date", shanghaiDay()); } catch { /* Keep the modal usable when storage is blocked. */ } }
             modal.classList.remove("encourage-visible");
             modal.setAttribute("aria-hidden", "true");
+            if (diaryTrigger) {
+              const trigger = diaryTrigger;
+              diaryTrigger = undefined;
+              diaryObserver?.disconnect(); diaryObserver = undefined;
+              home.appendChild(modal);
+              if (trigger.isConnected) trigger.focus({ preventScroll: true });
+            }
           }
           function showDailyEncourage() {
             try { if (localStorage.getItem("nuo_encourage_date") !== shanghaiDay()) openEncourageModal(); } catch { openEncourageModal(); }
           }
 
           entry.addEventListener("click", (event) => { event.preventDefault(); event.stopImmediatePropagation(); openEncourageModal(); }, { capture: true });
-          modal.querySelector(".encourage-confirm").addEventListener("click", () => closeEncourageModal(true));
+          ctx.events.on('encourage.open', ({ trigger }) => {
+            const diary = trigger.closest('.diary-modal.history-modal-visible');
+            if (!diary || diaryTrigger) return;
+            diaryTrigger = trigger;
+            diary.append(modal);
+            openEncourageModal();
+            confirm.focus({ preventScroll: true });
+            diaryObserver = new MutationObserver(() => { if (!diary.classList.contains('history-modal-visible')) closeEncourageModal(false); });
+            diaryObserver.observe(diary, { attributes: true, attributeFilter: ['class'] });
+          });
+          confirm.addEventListener("click", () => closeEncourageModal(true));
+          modal.addEventListener('keydown', event => {
+            if (!diaryTrigger || (event.key !== 'Escape' && event.key !== 'Tab')) return;
+            event.preventDefault(); event.stopPropagation();
+            if (event.key === 'Escape') closeEncourageModal(false);
+          });
           modal.addEventListener("click", (event) => { if (event.target === modal) closeEncourageModal(false); });
-          showDailyEncourage();
+          if (activeAccount && !consumeAccountEntry()) showDailyEncourage();
         }());
   }
 }

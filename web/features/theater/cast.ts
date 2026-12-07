@@ -1,60 +1,46 @@
-/**
- * 演绎系统的人物形象。
- *
- * 现在每个角色用分部件的 SVG 木偶占位（头、身体、左右手臂、左右腿）。
- * 拿到正式人物素材后，在 PUPPET_ASSETS 里给对应角色填上图片地址即可替换：
- * - 只给 full：整张立绘当木偶，动作以整体摆动为主；
- * - 给齐 head / torso / armL / armR / legL / legR：逐部件替换，动作最完整。
- * 图片放在 public/theater/<角色>/ 下，地址写成 '/theater/<角色>/head.png' 这种形式。
- * 部件图请按占位木偶的画布对齐：120 × 250，肩关节约在 (38,74) / (82,74)，髋关节约在 (48,150) / (72,150)。
- */
-
-export type TheaterRole =
-  | 'self' | 'mother' | 'father' | 'parent' | 'sibling' | 'grandparent' | 'partner'
-  | 'friend' | 'classmate' | 'teacher' | 'boss' | 'colleague' | 'other'
-
-export type PuppetPart = 'head' | 'torso' | 'armL' | 'armR' | 'legL' | 'legR'
-
-export interface PuppetAssets {
-  full?: string
-  parts?: Partial<Record<PuppetPart, string>>
-}
-
-export interface PuppetLook {
-  /** 衣服颜色 */
-  cloth: string
-  /** 头发颜色 */
-  hair: string
-  hairStyle: 'short' | 'long' | 'bun' | 'spiky' | 'bald'
-  /** 裤子/裙子颜色 */
-  lower: string
+interface ActorArt {
+  asset: string
+  eyes: readonly (readonly [number, number, number])[]
+  mouth: readonly [number, number]
   glasses?: boolean
-  tie?: boolean
+  nose?: boolean
+  arm?: { pivot: [number, number]; outline: string }
 }
 
-export const PUPPET_LOOKS: Record<TheaterRole, PuppetLook> = {
-  self:        { cloth: '#7fa8c9', hair: '#3b3330', hairStyle: 'spiky', lower: '#4d5b6e' },
-  mother:      { cloth: '#d98b8b', hair: '#4a3a33', hairStyle: 'long',  lower: '#7a5a5a' },
-  father:      { cloth: '#6f8f6a', hair: '#2f2b29', hairStyle: 'short', lower: '#4b4a46', glasses: true },
-  parent:      { cloth: '#c9a46a', hair: '#3a322c', hairStyle: 'short', lower: '#5d5246' },
-  sibling:     { cloth: '#a68fd1', hair: '#3b3330', hairStyle: 'spiky', lower: '#55507a' },
-  grandparent: { cloth: '#9c8f80', hair: '#cfcac3', hairStyle: 'bun',   lower: '#5f5850', glasses: true },
-  partner:     { cloth: '#e0a3c0', hair: '#40302c', hairStyle: 'long',  lower: '#6d5363' },
-  friend:      { cloth: '#f0b46a', hair: '#3b3330', hairStyle: 'short', lower: '#5a5a66' },
-  classmate:   { cloth: '#7cc2b5', hair: '#33302e', hairStyle: 'spiky', lower: '#4a6560' },
-  teacher:     { cloth: '#8a7fb8', hair: '#3a3431', hairStyle: 'bun',   lower: '#4e4866', glasses: true },
-  boss:        { cloth: '#4f5d73', hair: '#2b2826', hairStyle: 'short', lower: '#33393f', tie: true },
-  colleague:   { cloth: '#8aa0b8', hair: '#3b3330', hairStyle: 'short', lower: '#4c5562' },
-  other:       { cloth: '#b5a58f', hair: '#3b3330', hairStyle: 'short', lower: '#5c5549' }
+// Atlas coordinates match the supplied character illustrations on a 256×256 canvas.
+export const ACTOR_ART: Record<string, ActorArt> = {
+  blue: { asset: 'blue-rabbit', eyes: [[110, 106, 13], [136, 109, 12]], mouth: [124, 128], arm: { pivot: [177, 143], outline: 'M176 132 L188 123 L216 116 L228 130 L213 143 L187 156 L177 155Z' } },
+  gold: { asset: 'gold-bear', eyes: [[104, 103, 12], [143, 104, 12]], mouth: [125, 120] },
+  flower: { asset: 'flower-rabbit', eyes: [[109, 113, 12], [144, 116, 12]], mouth: [125, 126] },
+  pirate: { asset: 'pirate', eyes: [[146, 115, 11]], mouth: [124, 129] },
+  moon: { asset: 'moon-rabbit', eyes: [[107, 103, 13], [135, 109, 12]], mouth: [123, 129], arm: { pivot: [176, 143], outline: 'M175 135 L187 123 L213 116 L228 130 L209 148 L187 157 L174 156Z' } },
+  laurel: { asset: 'laurel-cat', eyes: [[101, 105, 11], [140, 108, 11]], mouth: [122, 121] },
+  dragon: { asset: 'dragon', eyes: [[103, 105, 12], [139, 107, 12]], mouth: [122, 121] },
+  lion: { asset: 'lion', eyes: [[105, 102, 12], [144, 103, 12]], mouth: [125, 122] },
+  raven: { asset: 'raven', eyes: [[107, 109, 12], [144, 111, 12]], mouth: [121, 127] },
+  sheep: { asset: 'sheep', eyes: [[101, 100, 12], [137, 102, 12]], mouth: [120, 123], glasses: true },
+  crystal: { asset: 'crystal', eyes: [[109, 108, 12], [138, 109, 12]], mouth: [124, 126] },
+  clown: { asset: 'clown', eyes: [[106, 87, 13], [135, 93, 12]], mouth: [119, 122], nose: true, arm: { pivot: [182, 134], outline: 'M173 126 L191 115 L217 84 L239 94 L223 129 L198 150 L185 154Z' } },
+  phoenix: { asset: 'phoenix', eyes: [[103, 111, 11], [135, 113, 12]], mouth: [114, 125] }
 }
 
-/** 正式素材登记处。目前为空，全部角色使用 SVG 占位木偶。 */
-export const PUPPET_ASSETS: Partial<Record<TheaterRole, PuppetAssets>> = {}
-
-export function lookOf(role: string): PuppetLook {
-  return PUPPET_LOOKS[role as TheaterRole] || PUPPET_LOOKS.other
+const preferred: Record<string, string> = {
+  self: 'blue', mother: 'flower', father: 'dragon', parent: 'gold', sibling: 'moon', grandparent: 'laurel',
+  partner: 'flower', friend: 'clown', classmate: 'crystal', teacher: 'sheep', boss: 'lion', colleague: 'phoenix'
 }
 
-export function assetsOf(role: string): PuppetAssets | undefined {
-  return PUPPET_ASSETS[role as TheaterRole]
+const reserve = ['moon', 'sheep', 'laurel', 'raven', 'pirate', 'clown', 'crystal', 'gold', 'phoenix', 'lion', 'flower', 'dragon']
+
+/** Keep recurring parts recognizable. Avoid assigning one illustration to two people in a scene. */
+export function assignActors(cast: readonly { id: string; role: string }[]) {
+  const used = new Set<string>()
+  const choices = new Map<string, ActorArt>()
+  for (const [index, member] of cast.entries()) {
+    const fallback = [...reserve.slice(index), ...reserve.slice(0, index)]
+    const first = Object.hasOwn(preferred, member.role) ? preferred[member.role] : undefined
+    const key = first && !used.has(first) ? first : fallback.find(candidate => !used.has(candidate)) || 'blue'
+    used.add(key)
+    choices.set(member.id, ACTOR_ART[key])
+  }
+  return choices
 }

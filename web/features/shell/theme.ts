@@ -82,8 +82,6 @@ export const shellThemeFeature = {
           });
         });
 
-        document.getElementById("recordButton").addEventListener("click", () => showToast("已记录你的心情"));
-        document.getElementById("recordMainButton").addEventListener("click", () => showToast("已记录你的心情"));
         document.getElementById("aiMainButton")?.addEventListener("click", () => showToast("AI功能开发中"));
         function jumpToAiWithNote() {
           const note = (document.getElementById("emotionNote") || { value: "" }).value.trim();

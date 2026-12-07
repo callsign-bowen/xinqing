@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sceneConversation, hasSceneReply, sceneAnchor } from './conversation.ts'
+import { sceneConversation, latestSceneMessage, hasSceneReply, sceneAnchor, placeSceneSpeech } from './conversation.ts'
+
+test('最近一条对话在等待期间保留用户消息，收到正文后替换为人物回复', () => {
+  const user = { kind: 'user', text: '我在等车。' }
+  const prior = [{ kind: 'assistant', text: '你好。' }, user]
+  assert.equal(latestSceneMessage([...prior, { kind: 'pending', text: '正在想' }]), user)
+  assert.equal(latestSceneMessage([...prior, { kind: 'error', text: '连接超时' }]), user)
+  const reply = { kind: 'assistant', text: '我陪你一起等。'.repeat(40) }
+  assert.equal(latestSceneMessage([...prior, reply]), reply)
+  assert.equal(latestSceneMessage([{ kind: 'scene-invitation', text: '点一下场景。' }, { kind: 'assistant', text: ' ' }]), undefined)
+})
 
 test('发送新消息后不把上轮回复冒充成本轮回应', () => {
   const messages = [{ kind: 'assistant', text: '上一轮回复' }, { kind: 'user', text: '新的问题' }]
@@ -12,6 +22,13 @@ test('流式回复尚未持久化时，场景同步当前已显示的正文', ()
   const messages = [{ kind: 'user', text: '你好' }, { kind: 'assistant', text: '我在这里，' }]
   assert.deepEqual(sceneConversation(messages, true), { state: 'reply', text: '我在这里，' })
   assert.equal(messages.length, 2)
+})
+
+test('选好场景后由伙伴接话，送出下一句后恢复正常回复', () => {
+  const invite = { kind: 'scene-invitation', text: '点右上角的「3D」选场景。' }
+  assert.deepEqual(sceneConversation([invite], false), { state: 'invitation', text: '我在这儿陪你。你现在在做什么呀？' })
+  assert.equal(sceneConversation([invite, { kind: 'user', text: '在等车' }], true).state, 'thinking')
+  assert.equal(sceneConversation([invite, { kind: 'assistant', text: '我陪你一起等。' }], false).text, '我陪你一起等。')
 })
 
 test('发送失败保留真实失败状态，不回退到上轮回复或生成成功台词', () => {
@@ -37,4 +54,22 @@ test('人物锚点拒绝无效坐标，处理出画情况', () => {
   for (const value of [null, {}, { x: NaN, y: .5 }, { x: 0, y: Infinity }, { x: '0.5', y: .5 }]) assert.equal(sceneAnchor(value), undefined)
   assert.deepEqual(sceneAnchor({ x: -3, y: 4, visible: false }), { x: 0, y: 1, visible: false })
   assert.deepEqual(sceneAnchor({ x: .3, y: .6, visible: true }), { x: .3, y: .6, visible: true })
+})
+
+test('气泡跟随人物，原来的一侧放不下才切到另一侧', () => {
+  const area = { left: 14, right: 786, top: 70, bottom: 540 }
+  const bubble = { width: 200, height: 100 }
+  const center = placeSceneSpeech({ x: 400, y: 260 }, area, bubble)
+  assert.deepEqual(center, { side: 'right', x: 439, y: 198, tail: 62 })
+  const next = placeSceneSpeech({ x: 600, y: 300 }, area, bubble, center.side)
+  assert.deepEqual(next, { side: 'left', x: 361, y: 238, tail: 62 })
+  assert.equal(placeSceneSpeech({ x: 400, y: 260 }, area, bubble, next.side).side, 'left')
+})
+
+test('窄屏优先把气泡放到角色上方，控件挡住上方时改放下方', () => {
+  const area = { left: 14, right: 376, top: 90, bottom: 580 }
+  const bubble = { width: 275, height: 105 }
+  assert.deepEqual(placeSceneSpeech({ x: 192, y: 288 }, area, bubble), { side: 'above', x: 54.5, y: 158, tail: 137.5 })
+  assert.deepEqual(placeSceneSpeech({ x: 192, y: 112 }, area, bubble), { side: 'below', x: 54.5, y: 137, tail: 137.5 })
+  assert.equal(placeSceneSpeech({ x: 192, y: 112 }, { ...area, bottom: 175 }, bubble), undefined)
 })

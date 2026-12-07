@@ -1,12 +1,12 @@
 import { MAX_DIARY_TEXT } from './records.mjs'
 
-interface FlowEntry { key: string; text: string; images: string[] }
+interface FlowEntry { key: string; text: string; images: string[]; checkinMood?: string }
 interface FlowOptions {
   day: string; leading: HTMLElement; initialPage?: number
   onText(key: string, text: string): void
   onPhotoRemove(key: string, index: number): void
   onPhotoOpen(src: string): void
-  onPage(page: number, total: number): void
+  onPage(page: number, total: number, entryKey?: string): void
   onLimit?(): void
 }
 
@@ -20,6 +20,7 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
   let current = Math.max(0, options.initialPage || 0), total = 1, stride = 1, frame = 0, follow = false, disposed = false, composing = false, first = true
   let armedPhoto: HTMLElement | null = null, penEditor: HTMLElement | null = null
   const editors = new Map<string, HTMLElement>(), cleanups: Array<() => void> = []
+  const entryBlocks: Array<{ key: string; element: HTMLElement }> = []
   const gap = 48
 
   function selectedEditor() {
@@ -54,7 +55,25 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
   }
   function report() {
     viewport.dataset.sheet = String(current + 1); viewport.dataset.sheets = String(total)
-    options.onPage(current, total)
+    const bounds = viewport.getBoundingClientRect()
+    const focused = selectedEditor()
+    let firstSaved: string | undefined
+    let draftVisible = false
+    for (const block of entryBlocks) {
+      const onPage = Array.from(block.element.getClientRects()).some(rect =>
+        rect.width > 0 && rect.right > bounds.left + 1 && rect.left < bounds.right - 1
+      )
+      if (!onPage) continue
+      if (block.element === focused) {
+        options.onPage(current, total, block.key)
+        return
+      }
+      if (block.key === 'draft') draftVisible = true
+      else firstSaved ??= block.key
+    }
+    const draft = entries.find(entry => entry.key === 'draft')
+    const showsDraft = draftVisible && (current > 0 || entries.length === 1 || !!draft?.text || !!draft?.images.length)
+    options.onPage(current, total, firstSaved ?? (showsDraft ? 'draft' : undefined))
   }
   function reflow() {
     frame = 0
@@ -88,14 +107,14 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
     range.collapse(true)
     const selection = window.getSelection(); selection?.removeAllRanges(); selection?.addRange(range); schedule(true)
   }
-  for (const entry of entries) {
-    if (!entry.text && entry.key !== 'draft') continue
+  function appendEditor(entry: FlowEntry) {
     const editor = document.createElement('div'); editor.className = 'diary-inline-editor'; editor.contentEditable = 'plaintext-only'
     editor.dataset.key = entry.key; editor.setAttribute('role','textbox'); editor.setAttribute('aria-multiline','true')
     editor.setAttribute('aria-label', entry.key === 'draft' ? '日记正文' : '日记文字，点击编辑')
     // A final native newline is the caret's empty visual line, not another
     // authored newline. Supply the same sentinel when restoring plain text.
     editor.spellcheck = false; editor.textContent = entry.text + (entry.text.endsWith('\n') ? '\n' : ''); editors.set(entry.key, editor); track.append(editor)
+    entryBlocks.push({ key: entry.key, element: editor })
     editor.addEventListener('compositionstart', () => { composing = true; hidePen() })
     editor.addEventListener('compositionend', () => { composing = false; capture(); schedule(true) })
     function capture() {
@@ -107,7 +126,7 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
     editor.addEventListener('focus', () => schedule(true))
     editor.addEventListener('keyup', () => schedule(true))
   }
-  for (const entry of entries) entry.images.forEach((src, index) => {
+  function appendPhoto(entry: FlowEntry, src: string, index: number) {
     const photo = document.createElement('figure'); photo.className = 'diary-photo diary-flow-photo'; photo.dataset.photoKey = entry.key; photo.dataset.photoIndex = String(index)
     const open = document.createElement('button'); open.type = 'button'; open.className = 'diary-photo-open'; open.setAttribute('aria-label','放大日记照片')
     open.setAttribute('aria-description','长按照片可显示删除按钮；键盘可按 Shift+F10')
@@ -117,6 +136,7 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
     const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'diary-photo-remove'; remove.textContent = '×'; remove.hidden = true; remove.setAttribute('aria-label','删除这张照片')
     const slot = document.createElement('div'); slot.className = 'diary-photo-slot'
     photo.append(open, remove); slot.append(photo); track.append(slot)
+    entryBlocks.push({ key: entry.key, element: slot })
     let timer = 0, x = 0, y = 0, suppressUntil = 0
     function cancel() { clearTimeout(timer); timer = 0 }
     function reveal() {
@@ -130,7 +150,19 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
     open.addEventListener('click', event => { event.stopPropagation(); if (Date.now() < suppressUntil) { event.preventDefault(); return }; disarm(); options.onPhotoOpen(src) })
     remove.addEventListener('click', event => { event.stopPropagation(); cancel(); disarm(); options.onPhotoRemove(entry.key,index) })
     cleanups.push(cancel)
-  })
+  }
+
+  for (const entry of entries) {
+    if (entry.checkinMood) {
+      const label = document.createElement('p')
+      label.className = 'diary-checkin-mood'
+      label.textContent = entry.checkinMood
+      track.append(label)
+      entryBlocks.push({ key: entry.key, element: label })
+    }
+    if (entry.text || entry.key === 'draft') appendEditor(entry)
+    entry.images.forEach((src, index) => appendPhoto(entry, src, index))
+  }
   function disarm() {
     if (!armedPhoto) return
     armedPhoto.classList.remove('diary-photo-armed'); const button = armedPhoto.querySelector<HTMLButtonElement>('.diary-photo-remove'); if (button) button.hidden = true; armedPhoto = null

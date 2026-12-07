@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addEpisode, emptyTheater, episodesOf, isPlayableScript, latestScript, MAX_EPISODES, readTheater, removeTheaterSession, theaterHistory, userRound } from './store.mjs'
+import { addEpisode, emptyTheater, episodesOf, isPlayableScript, latestScript, MAX_EPISODES, readTheater, removeTheaterSession, theaterHistory, theaterSource, userRound } from './store.mjs'
 import { buildTimeline, homePositions, openingPositions } from './timeline.mjs'
 
 const script = {
@@ -35,6 +35,19 @@ test('store rejects unplayable scripts and survives broken storage', () => {
   assert.deepEqual(readTheater('{not json'), emptyTheater())
   const stored = JSON.stringify({ version: 1, sessions: { s1: { updatedAt: 1, episodes: [{ id: 'a', script }, { id: 'b', script: { bad: true } }] } } })
   assert.equal(episodesOf(readTheater(stored), 's1').length, 1)
+})
+
+test('new main chats have independent theater caches and a same-round transcript edit invalidates old results', () => {
+  const source = line => theaterSource([{ role: 'user', text: line }])
+  const first = source('我找妈妈谈成绩。')
+  const edited = source('我找同学谈成绩。')
+  const saved = addEpisode(emptyTheater(), 'chat:first', script, { round: 1, source: first }).store
+  assert.deepEqual(episodesOf(saved, 'chat:second'), [])
+  assert.notEqual(first, edited)
+  const checked = addEpisode(saved, 'chat:first', script, { round: 1, source: edited })
+  assert.equal(checked.added, false)
+  assert.equal(episodesOf(checked.store, 'chat:first').at(-1).source, edited)
+  assert.equal(episodesOf(saved, 'chat:first').at(-1).source, first)
 })
 
 test('history drops failed sends and images; round counts user lines', () => {
@@ -75,6 +88,17 @@ test('timeline: turn away flips only that beat; exit leaves the stage', () => {
   assert.equal(steps[4].facing.me, 1)
   assert.ok(steps[4].positions.c1 > 100)
   assert.ok(steps.every(step => step.duration >= 1900 && step.duration <= 7500))
+})
+
+test('timeline: a farewell stays with the actor until the exit beat ends', () => {
+  const beats = [...script.beats.slice(0, -1),
+    { ...script.beats.at(-1), line: '我们晚点再说。' },
+    { actor: 'me', action: 'speak', mood: 'calm', line: '好。', certainty: 'said' }]
+  const steps = buildTimeline({ ...script, beats })
+  assert.equal(steps[4].speechPosition, steps[3].positions.c1)
+  assert.ok(steps[4].positions.c1 > 100)
+  assert.equal(steps[5].positions.c1, steps[4].positions.c1)
+  assert.equal(steps[5].speechPosition, undefined)
 })
 
 test('timeline: three-person cast spreads others to the right', () => {

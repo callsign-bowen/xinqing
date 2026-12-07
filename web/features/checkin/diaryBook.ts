@@ -22,7 +22,7 @@ export function renderDiaryCover(parent: HTMLElement) {
   parent.append(view)
 }
 interface Entry { id: string | number; day: string; emotion: string; mascotId?: string; text: string; images: string[] }
-interface DiaryOptions { weatherControl?: HTMLElement; stickerFor?: (record: Pick<Entry, 'mascotId' | 'emotion'>) => string }
+interface DiaryOptions { weatherControl?: HTMLElement; stickerFor?: (record: Pick<Entry, 'mascotId' | 'emotion'>) => string; onEncourage?: (trigger: HTMLButtonElement) => void }
 export function renderDiaryStickers(parent: HTMLElement, entries: Array<Pick<Entry, 'mascotId' | 'emotion'>>, stickerFor: DiaryOptions['stickerFor']) {
   const fingerprint = entries.filter(record => record.mascotId).map(record => record.mascotId + ':' + record.emotion).join('|')
   if (parent.dataset.stickerKey === fingerprint) return
@@ -79,7 +79,14 @@ export function renderDiaryBook(parent: HTMLElement, day: string, records: Entry
   const saveRow = node('div', 'diary-save-row'), save = action('保存', 'save-day')
   const status = node('span', 'diary-draft-status'); status.setAttribute('role','status'); status.setAttribute('aria-live','polite')
   save.className = 'journal-save diary-header-save'; save.disabled = true; save.setAttribute('aria-label', '保存日记')
-  saveRow.append(status,save); toolbar.append(topRow, saveRow)
+  saveRow.append(status)
+  if (options.onEncourage) {
+    const encourage = document.createElement('button')
+    encourage.type = 'button'; encourage.className = 'diary-encourage'; encourage.textContent = '每日鼓励'
+    encourage.addEventListener('click', () => options.onEncourage?.(encourage))
+    saveRow.append(encourage)
+  }
+  saveRow.append(save); toolbar.append(topRow, saveRow)
   const spread=node('div','diary-spread diary-sheet'); spread.setAttribute('aria-label',parts.date+'的日记')
   spread.addEventListener('click', event => { if (!event.composedPath().includes(datePicker.root)) datePicker.close() })
   const page=node('section','diary-page')

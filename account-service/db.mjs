@@ -132,6 +132,7 @@ export function createStore(db) {
   const insertSession = db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)')
   const deleteExpiredSessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ?')
   const deleteSession = db.prepare('DELETE FROM sessions WHERE token = ?')
+  const renewSession = db.prepare('UPDATE sessions SET expires_at = ? WHERE token = ? AND expires_at > ? AND expires_at <= ?')
   const userByToken = db.prepare(`
     SELECT u.* FROM sessions s
     JOIN users u ON u.id = s.user_id
@@ -245,6 +246,9 @@ export function createStore(db) {
     deleteSession(token) {
       deleteSession.run(token)
     },
+    renewSession(token, now, renewBefore, expiresAt) {
+      return Number(renewSession.run(expiresAt, token, now, renewBefore).changes) > 0
+    },
     userFromToken(token) {
       if (!token) return null
       return mapUser(userByToken.get(token, Date.now()))
@@ -276,6 +280,13 @@ export function createStore(db) {
         role: row.role,
         content: row.content
       }))
+    },
+    legacyChatRows(userId) {
+      return db.prepare(`
+        SELECT conversation_id, role, content, created_at FROM chat_messages
+        WHERE user_id = ? AND role IN ('user', 'assistant')
+        ORDER BY id
+      `).all(userId)
     },
     importLegacy(accountsPath) {
       if (this.userCount() > 0) return

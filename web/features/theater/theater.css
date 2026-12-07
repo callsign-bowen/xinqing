@@ -2,7 +2,7 @@
 .ai-theater-button { min-height: 32px; margin-left: 6px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 18px; color: var(--text); background: var(--bg); font: inherit; font-size: 14px; white-space: nowrap; }
 .ai-theater-button[aria-expanded='true'] { background: var(--soft); }
 .ai-theater-button[data-busy='true']::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--primary, #75957d); vertical-align: middle; animation: th-pulse 1.4s ease-in-out infinite; }
-.theater-modal[data-empty='true'] :is(.theater-episodes, .theater-caption, .theater-controls, .theater-unknown, [data-theater-delete]) { display: none !important; }
+.theater-modal[data-empty='true'] :is(.theater-episodes, .theater-controls, .theater-unknown, [data-theater-delete]) { display: none !important; }
 .ai-theater-button[hidden], .theater-modal[hidden], .theater-modal [hidden] { display: none !important; }
 html.theater-locked { overflow: hidden; }
 

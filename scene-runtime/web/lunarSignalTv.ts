@@ -1,3 +1,4 @@
+import { createSceneCanvas } from './sceneCanvas';
 /**
  * 月面观星：信号接收锅 + 电视机（模型由 tools/blender/signal_tv.py 在 Blender 里生成）。
  *
@@ -6,13 +7,13 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import type { ScreenProp } from './screenProps';
+import { screenFromModel, type ScreenProp } from './screenProps';
 
 /** 摆放位置（场景坐标，米）。相机在 (-0.8, 1.65, 5.2) 朝 -Z 看，宇航员在 (-1.6, 0, -0.3)。 */
 const DISH_AT = new THREE.Vector2(2.75, -2.2);
 /** 找不到天上的地球时，锅口朝这个方向。 */
 const FALLBACK_TARGET = new THREE.Vector3(45, 54, -190);
-const TV_AT = new THREE.Vector2(0.55, 0.75);
+export const LUNAR_TV_POSITION = { x: .55, z: .75 } as const;
 const SEARCH_SECONDS = 5.5;
 const LOCK_SECONDS = 0.9;
 const BARS_SECONDS = 0.8;
@@ -56,7 +57,7 @@ export async function loadSignalTv(options: {
 }): Promise<SignalTv> {
   const response = await fetch('/models/lunar-signal-tv.glb', { signal: options.signal });
   if (!response.ok) throw new Error('信号接收锅和电视机模型加载失败。');
-  const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), new URL('/models/', document.baseURI).href);
+  const gltf = await new GLTFLoader().parseAsync(await response.arrayBuffer(), new URL('/models/', location.href).href);
   options.signal.throwIfAborted();
 
   const root = new THREE.Group();
@@ -66,10 +67,17 @@ export async function loadSignalTv(options: {
   const head = gltf.scene.getObjectByName('DishHead');
   const led = gltf.scene.getObjectByName('SignalLED');
   const power = gltf.scene.getObjectByName('TVPowerLight');
-  const screen = gltf.scene.getObjectByName('TVScreen');
-  if (!dish || !tv || !head || !(led instanceof THREE.Mesh) || !(power instanceof THREE.Mesh) || !(screen instanceof THREE.Mesh)) {
+  if (!dish || !tv || !head || !(led instanceof THREE.Mesh) || !(power instanceof THREE.Mesh)) {
     throw new Error('信号接收锅和电视机模型缺少约定的部件。');
   }
+  const prop = screenFromModel(tv, {
+    id: 'lunar-tv', label: '电视', screenName: 'TVScreen',
+    setWatching(watching) {
+      // 有信号才能播：还在搜星时被点开，就让接收锅立刻锁定。
+      if (watching && start !== undefined && lastTime - start < SEARCH_SECONDS) start = lastTime - SEARCH_SECONDS;
+    },
+  });
+  const screen = prop.screen;
   root.add(dish, tv);
 
   // 摆放：贴地，电视屏幕转向相机，锅口朝向场景深处的天空。
@@ -81,8 +89,9 @@ export async function loadSignalTv(options: {
   const elevation = Math.atan2(toEarth.y - 1.3, Math.hypot(toEarth.x, toEarth.z));
   const tilt = gltf.scene.getObjectByName('Dish_Tilt') ?? gltf.scene.getObjectByName('Dish Tilt');
   if (tilt) tilt.rotation.x = Math.PI / 2 - THREE.MathUtils.clamp(elevation, THREE.MathUtils.degToRad(12), THREE.MathUtils.degToRad(80));
-  tv.position.set(TV_AT.x, groundHeight(options.ground, TV_AT.x, TV_AT.y), TV_AT.y);
-  tv.rotation.y = Math.atan2(options.camera.x - TV_AT.x, options.camera.z - TV_AT.y);
+  const { x: tvX, z: tvZ } = LUNAR_TV_POSITION;
+  tv.position.set(tvX, groundHeight(options.ground, tvX, tvZ), tvZ);
+  tv.rotation.y = Math.atan2(options.camera.x - tvX, options.camera.z - tvZ);
   root.updateMatrixWorld(true);
 
   root.traverse(object => {
@@ -98,8 +107,7 @@ export async function loadSignalTv(options: {
   led.material = ledMaterial; power.material = powerMaterial;
 
   // 屏幕：画布纹理，运行时画雪花 / 彩条 / 节目。
-  const canvas = document.createElement('canvas');
-  canvas.width = SCREEN_W; canvas.height = SCREEN_H;
+  const canvas = createSceneCanvas(SCREEN_W, SCREEN_H);
   const ctx = canvas.getContext('2d')!;
   const screenTexture = new THREE.CanvasTexture(canvas);
   screenTexture.colorSpace = THREE.SRGBColorSpace;
@@ -251,17 +259,6 @@ export async function loadSignalTv(options: {
 
   drawStatic(0);
   screenTexture.needsUpdate = true;
-  const prop: ScreenProp = {
-    id: 'lunar-tv',
-    label: '电视',
-    hitTarget: tv,
-    screen,
-    frame: tv,
-    setWatching(watching) {
-      // 有信号才能播：还在搜星时被点开，就让接收锅立刻锁定。
-      if (watching && start !== undefined && lastTime - start < SEARCH_SECONDS) start = lastTime - SEARCH_SECONDS;
-    },
-  };
   return {
     root,
     prop,

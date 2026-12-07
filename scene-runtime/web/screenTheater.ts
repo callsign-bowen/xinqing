@@ -3,19 +3,21 @@
  * 舞台与 AI 页「演绎」弹窗是同一个组件（web/features/theater/stage.ts）。
  */
 import { createTheaterStage, emptyNotice, type StageState, type TheaterEpisode } from '../../web/features/theater/stage';
-import type { ScreenRect } from './screenProps';
+import { createTheaterReflection, revisionLines } from '../../web/features/theater/reflection';
+import type { NuoApi } from '../../web/kernel/api';
+import type { ScreenProp, ScreenRect } from './screenProps';
 import './screen-theater.css';
 
 export interface ScreenTheater {
-  open(rect: ScreenRect, label: string): void;
+  open(rect: ScreenRect, label: string, shape?: ScreenProp['shape'], style?: ScreenProp['style']): void;
   setRect(rect: ScreenRect): void;
-  setEpisodes(episodes: TheaterEpisode[], status: string): void;
+  setEpisodes(conversationId: string, episodes: TheaterEpisode[], status: string): void;
   pause(): void;
   close(): void;
   isOpen(): boolean;
 }
 
-export function createScreenTheater(host: HTMLElement, options: { onLeave(): void }): ScreenTheater {
+export function createScreenTheater(host: HTMLElement, options: { onLeave(): void; alternatives: NuoApi['theater']['alternatives'] }): ScreenTheater {
   const layer = document.createElement('div');
   layer.className = 'screen-theater';
   layer.hidden = true;
@@ -30,19 +32,24 @@ export function createScreenTheater(host: HTMLElement, options: { onLeave(): voi
     <button type="button" data-screen-next aria-label="下一拍">›</button>
     <button type="button" data-screen-version hidden>换一版</button>
     <span class="screen-theater-progress" aria-live="off"></span>
-    <button type="button" data-screen-leave class="screen-theater-leave">离开电视</button>`;
+    <button type="button" data-screen-leave class="screen-theater-leave">退出观看</button>`;
   const playButton = bar.querySelector<HTMLButtonElement>('[data-screen-play]')!;
   const versionButton = bar.querySelector<HTMLButtonElement>('[data-screen-version]')!;
   const progress = bar.querySelector<HTMLElement>('.screen-theater-progress')!;
+  const leaveButton = bar.querySelector<HTMLButtonElement>('[data-screen-leave]')!;
 
-  const stage = createTheaterStage({ caption: 'inside', fit: 'fill', onChange: render });
+  const stage = createTheaterStage({ fit: 'fill', onChange: render });
+  const reflection = createTheaterReflection(stage, options.alternatives);
+  reflection.element.classList.add('screen-theater-review');
   layer.append(stage.element, glass);
-  host.append(layer, bar);
+  host.append(layer, bar, reflection.element);
 
   let episodes: TheaterEpisode[] = [];
+  let conversationId = '';
   let label = '电视';
 
   function render(state: StageState) {
+    reflection.sync(state);
     const ended = state.index >= state.total;
     playButton.textContent = state.playing ? '❚❚' : '▶';
     playButton.setAttribute('aria-label', state.playing ? '暂停' : ended ? '重新播放' : '播放');
@@ -72,29 +79,37 @@ export function createScreenTheater(host: HTMLElement, options: { onLeave(): voi
   });
 
   const handle: ScreenTheater = {
-    open(rect, name) {
+    open(rect, name, shape, style) {
       label = name;
       handle.setRect(rect);
+      layer.dataset.shape = shape ?? 'rectangle';
+      layer.dataset.style = style ?? '';
       layer.hidden = false; bar.hidden = false;
       layer.setAttribute('role', 'region');
       layer.setAttribute('aria-label', `${label}里的对话演绎`);
-      stage.empty('调台中…', '正在接收这段对话的演绎');
+      leaveButton.textContent = `离开${label}`;
+      stage.empty('正在加载演绎…', '正在接收这段对话的演绎');
       requestAnimationFrame(() => layer.classList.add('is-on'));
-      bar.querySelector<HTMLButtonElement>('[data-screen-leave]')!.focus({ preventScroll: true });
+      leaveButton.focus({ preventScroll: true });
     },
     setRect(rect) {
       Object.assign(layer.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
     },
-    setEpisodes(list, status) {
+    setEpisodes(nextConversationId, list, status) {
+      if (conversationId !== nextConversationId) {
+        conversationId = nextConversationId;
+        reflection.reset();
+        stage.clear();
+      }
       const currentId = stage.state().episode?.id;
       episodes = list;
       if (!episodes.length) {
-        const notice = emptyNotice(status, 'scene');
+        const notice = emptyNotice(status, 'scene', label);
         stage.empty(notice.title, notice.body);
         versionButton.hidden = true;
       } else if (!currentId || !episodes.some(episode => episode.id === currentId)) {
         play();
-      } else if (episodes[episodes.length - 1].id !== currentId && stage.state().index >= stage.state().total) {
+      } else if (episodes[episodes.length - 1].id !== currentId && stage.state().index >= stage.state().total && !reflection.active() && !revisionLines(stage.state().episode).length) {
         play(); // 上一出已经谢幕、又排好了新的一版：接着放新的
       } else {
         versionButton.hidden = episodes.length < 2;
@@ -102,10 +117,12 @@ export function createScreenTheater(host: HTMLElement, options: { onLeave(): voi
     },
     pause() { stage.pause(); },
     close() {
+      reflection.reset();
       stage.clear();
       layer.classList.remove('is-on');
       layer.hidden = true; bar.hidden = true;
       episodes = [];
+      conversationId = '';
     },
     isOpen() { return !layer.hidden; },
   };

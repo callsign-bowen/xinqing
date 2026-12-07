@@ -568,6 +568,7 @@
     .report-metric-card { min-width: 0; padding: 12px 8px; color: var(--text); background: var(--bg-card); border: 1px solid var(--line); border-radius: 16px; text-align: center; transition: background-color .4s ease, border-color .4s ease; }
     .report-metric-icon { display: block; margin-bottom: 4px; font-size: 17px; }
     .report-metric-value { display: block; min-height: 29px; font-size: 21px; font-weight: 600; line-height: 1.4; }
+    .report-metric-tied { font-size: 15px; overflow-wrap: anywhere; }
     .report-metric-label { display: block; margin-top: 2px; color: var(--text); font-size: 11px; line-height: 1.4; opacity: .5; }
     .report-calendar-card, .report-chart-card, .report-insight-card, .report-quick-card { padding: 16px; background: var(--bg-card); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 4px 18px rgba(0, 0, 0, .03); transition: background-color .4s ease, border-color .4s ease; }
     .report-calendar-heading { display: flex; align-items: center; justify-content: center; gap: 2px; margin-bottom: 14px; color: var(--text); font-size: 16px; font-weight: 500; }
@@ -789,35 +790,6 @@
     .profile-item-label { color: var(--text); font-size: 16px; line-height: 1.4; }
     .profile-item-arrow { color: var(--text); font-size: 20px; opacity: .3; }
     .profile-logout { color: var(--text); }
-    .profile-report-card { padding: 0; overflow: hidden; }
-    .profile-report-toggle { display: flex; width: 100%; min-height: 52px; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; color: var(--text); background: transparent; border: 0; text-align: left; font-size: 16px; line-height: 1.4; }
-    .profile-report-toggle .profile-item-arrow { transition: transform .2s ease; }
-    .profile-report-toggle[aria-expanded="true"] .profile-item-arrow { transform: rotate(90deg); }
-    .profile-report-body { padding: 0 16px 16px; }
-    .profile-report-body[hidden] { display: none; }
-    .profile-report-title { margin: 0 0 14px; color: var(--text); font-size: 16px; font-weight: 600; }
-    .profile-report-heading { margin: 14px 0 8px; color: var(--text); font-size: 13px; font-weight: 500; opacity: .6; }
-    .profile-report-heading:first-of-type { margin-top: 0; }
-    .profile-report-row { margin: 0 0 10px; }
-    .profile-report-label { display: block; margin-bottom: 2px; color: var(--text); font-size: 12px; opacity: .55; }
-    .profile-report-text { margin: 0; color: var(--text); font-size: 14px; line-height: 1.6; }
-    .profile-report-empty { opacity: .45; }
-    .profile-report-edit { margin-top: 4px; padding: 0; color: var(--primary); background: transparent; border: 0; font-size: 13px; }
-    .profile-intro { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg); color: var(--text); }
-    .profile-intro[hidden] { display: none; }
-    .profile-intro-card { width: min(380px, 100%); }
-    .profile-intro-title { margin: 0; font-size: 22px; font-weight: 600; }
-    .profile-intro-sub { margin: 8px 0 20px; color: var(--text); font-size: 13px; line-height: 1.6; opacity: .6; }
-    .profile-intro-progress { margin: 0 0 8px; color: var(--text); font-size: 13px; opacity: .55; }
-    .profile-intro-options { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 18px; }
-    .profile-intro-option { width: 100%; min-height: 48px; padding: 12px 16px; color: var(--text); background: var(--bg-card); border: 1px solid var(--line); border-radius: 16px; text-align: left; font: inherit; font-size: 15px; }
-    .profile-intro-option.selected { color: var(--bg); background: var(--primary); border-color: var(--primary); }
-    .profile-intro-next { width: 100%; height: 46px; margin-top: 4px; color: var(--bg); background: var(--primary); border: 0; border-radius: 40px; font-size: 16px; }
-    .profile-intro-next[hidden] { display: none; }
-    .profile-intro-skip,
-    .profile-intro-back { display: block; width: 100%; margin-top: 12px; padding: 0; color: var(--text); background: transparent; border: 0; font-size: 13px; opacity: .55; }
-    .profile-intro-back[hidden] { display: none; }
-    .profile-report-change { margin: 4px 0 12px; color: var(--text); font-size: 13px; line-height: 1.6; opacity: .7; }
     @media (max-width: 375px) { .profile-page { padding-right: 16px; padding-left: 16px; } }
   </style>
   <style>
@@ -851,6 +823,7 @@
     .splash-brand { margin: 0; color: var(--text); font-size: 28px; font-weight: 300; letter-spacing: 4px; line-height: 1.2; }
     .splash-slogan { margin: 0; color: var(--text); font-size: 14px; line-height: 1.5; opacity: .5; }
     .splash-container.splash-fade-out { opacity: 0; pointer-events: none; }
+    .splash-container[hidden] { display: none; }
     @keyframes splash-fade-in-up { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
   </style>
   <style>
@@ -894,6 +867,7 @@
     @media(max-width:360px){.emotion-tab-icon{width:22px;height:22px}.emotion-tab{font-size:12px}}
   </style>
 <link rel="icon" type="image/png" href="/favicon.png">
+<link rel="preload" as="image" href="/scenes/lunar/chat-preview.webp">
 </head>
 <body>
   <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;pointer-events:none">
@@ -917,12 +891,6 @@
       <p class="splash-slogan">用温暖陪伴每一天</p>
     </div>
   </div>
-  <section id="page-onboarding" class="page" style="display:none;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;padding:20px;background:var(--bg);">
-    <div style="text-align:center;margin-bottom:24px;"><div style="font-size:24px;font-weight:300;color:var(--text);">Nuo</div><div style="font-size:14px;color:var(--text);opacity:.6;">选择你的陪伴风格</div></div>
-    <div style="width:100%;max-width:380px;margin-bottom:20px;"><div style="font-size:14px;color:var(--text);opacity:.7;margin-bottom:10px;">你的年龄段是？</div><div id="onboarding-age-group" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;"><button class="onboarding-age-btn" data-age="under18" type="button">18岁以下</button><button class="onboarding-age-btn" data-age="18-25" type="button">18-25岁</button><button class="onboarding-age-btn" data-age="26-35" type="button">26-35岁</button><button class="onboarding-age-btn" data-age="over36" type="button">36岁以上</button></div></div>
-    <div style="width:100%;max-width:380px;background:var(--bg-card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:20px;display:flex;align-items:center;gap:12px;justify-content:center;"><span id="onboarding-mascot-icon" style="display:inline-flex;width:40px;height:40px;"></span><span id="onboarding-mascot-name" style="font-size:16px;color:var(--text);">熊猫</span></div>
-    <div style="width:100%;max-width:380px;display:flex;gap:12px;"><button id="onboarding-skip" type="button" style="flex:1;background:transparent;border:1px solid var(--text);border-radius:40px;height:44px;color:var(--text);font-size:16px;cursor:pointer;">跳过</button><button id="onboarding-start" type="button" style="flex:1;background:var(--primary);border:none;border-radius:40px;height:44px;color:var(--bg);font-size:16px;cursor:pointer;">开始使用</button></div>
-  </section>
   <div class="app">
 <header class="status-bar">
       <span id="dateText"></span>
@@ -1029,6 +997,7 @@
           <button class="report-quick-tab" type="button" data-trend-period="month" role="tab">本月</button>
         </div>
         <div id="report-trend-body" hidden>
+          <p id="report-chart-status" role="status" hidden></p>
           <div class="report-chart-wrap"><canvas id="report-trend-chart"></canvas></div>
         </div>
       </div>
@@ -1084,48 +1053,12 @@
 
   <section class="profile-page" id="page-profile" aria-label="我的">
     <section class="profile-greeting"><div class="profile-stage" aria-hidden="true"><span class="profile-ground"></span></div><p class="profile-greeting-text">我是小猫Nuo，今天想陪你一起度过</p></section>
-    <section class="profile-card profile-report-card" id="profile-personal-report" aria-label="个人报告">
-      <button class="profile-report-toggle" id="profile-report-toggle" type="button" aria-expanded="false" aria-controls="profile-report-body">
-        <span>个人报告</span>
-        <span class="profile-item-arrow" aria-hidden="true">›</span>
-      </button>
-      <div class="profile-report-body" id="profile-report-body" hidden>
-        <div id="profile-report-legacy" hidden>
-          <h3 class="profile-report-heading">我写下的</h3>
-          <p class="profile-report-row"><span class="profile-report-label">性格</span><span class="profile-report-text" id="profile-report-personality">还没有写</span></p>
-          <p class="profile-report-row"><span class="profile-report-label">爱好</span><span class="profile-report-text" id="profile-report-hobbies">还没有写</span></p>
-          <p class="profile-report-row"><span class="profile-report-label">希望被怎样陪伴</span><span class="profile-report-text" id="profile-report-companionship">还没有写</span></p>
-          <p class="profile-report-row"><span class="profile-report-label">习性</span><span class="profile-report-text" id="profile-report-habits">还没有写</span></p>
-        </div>
-        <div id="profile-report-answers">
-          <p class="profile-report-row"><span class="profile-report-label">怎么陪你</span><span class="profile-report-text profile-report-empty" id="profile-report-company" data-field="company">还没有选</span></p>
-          <p class="profile-report-row"><span class="profile-report-label">最近占着你的</span><span class="profile-report-text profile-report-empty" id="profile-report-focus" data-field="focus">还没有选</span></p>
-          <p class="profile-report-row"><span class="profile-report-label">说话节奏</span><span class="profile-report-text profile-report-empty" id="profile-report-pace" data-field="pace">还没有选</span></p>
-          <p class="profile-report-row"><span class="profile-report-label">空下来会做</span><span class="profile-report-text profile-report-empty" id="profile-report-freeTime" data-field="freeTime">还没有选</span></p>
-        </div>
-        <p class="profile-report-change" id="profile-report-change" hidden></p>
-        <button class="profile-report-edit" id="profile-report-edit" type="button">修改</button>
-      </div>
-    </section>
     <section class="profile-section" aria-label="功能入口"><button class="profile-item" id="profile-mascot-button" type="button"><span class="profile-item-main"><span class="profile-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><circle cx="9" cy="10" r="1.2" fill="currentColor" stroke="none" /><circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none" /><path d="M8 15Q12 18 16 15" /></svg></span><span class="profile-item-label">陪伴者形象</span></span><span class="profile-item-arrow">›</span></button></section>
     <section class="profile-section" aria-label="设置"><button class="profile-item" id="profile-help-button" type="button"><span class="profile-item-main"><span class="profile-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg></span><span class="profile-item-label">帮助与反馈</span></span><span class="profile-item-arrow">›</span></button><button class="profile-item" id="profile-about-button" type="button"><span class="profile-item-main"><span class="profile-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></svg></span><span class="profile-item-label">关于Nuo</span></span><span class="profile-item-arrow">›</span></button><button class="profile-item profile-logout" id="profile-logout-button" type="button"><span class="profile-item-main"><span class="profile-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></svg></span><span class="profile-item-label">清除本机数据</span></span><span class="profile-item-arrow">›</span></button></section>
   </section>
 
   <div class="mascot-sheet" id="mascotSheet" role="dialog" aria-label="陪伴者形象" aria-modal="true"><div class="mascot-sheet-backdrop" aria-hidden="true"></div><div class="mascot-sheet-card"><button class="mascot-sheet-close" type="button" aria-label="关闭">✕</button><h3>陪伴者形象</h3><div class="mascot-grid" id="mascotGrid"></div></div></div>
 
-  <section class="profile-intro" id="profile-intro" hidden aria-label="第一次认识你">
-    <div class="profile-intro-card">
-      <p class="profile-intro-progress" id="profile-intro-progress">1 / 4</p>
-      <h2 class="profile-intro-title" id="profile-intro-title">你现在更想让我怎么陪你？</h2>
-      <p class="profile-intro-sub" id="profile-intro-sub">选一个就好。</p>
-      <div class="profile-intro-options" id="profile-intro-options"></div>
-      <button class="profile-intro-next" id="profile-intro-next" type="button" hidden>下一题</button>
-      <button class="profile-intro-skip" id="profile-intro-skip" type="button">先跳过</button>
-      <button class="profile-intro-back" id="profile-intro-back" type="button" hidden>返回</button>
-    </div>
-  </section>
-
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script type="module" src="/web/boot.ts"></script>
 </body>
 </html>

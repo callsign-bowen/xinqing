@@ -2,7 +2,27 @@
  * 前端 API 客户端：对外用语义方法，对内仍打现有后端路径。
  * 本次不改 crisis-service 的 URL。
  */
+import type { RecordKind, RecordsApi, RecordVersion } from './account-record-sync.ts'
+
+export type NumericAccount = { id: string; accountName: string }
+export type AccountIdentity = NumericAccount | { id: string; phoneMasked: string }
+
 export type RiskLevel = 'low' | 'medium' | 'high'
+
+export type CompanionDirection = 'listen' | 'solve' | null
+
+export interface CompanionContext {
+  phase: 'neutral' | 'asking' | 'known' | 'unknown'
+  direction: CompanionDirection
+  reasons: string[]
+  sceneInvited?: boolean
+}
+
+export interface CompanionTurn {
+  status: Exclude<CompanionContext['phase'], 'neutral'> | 'clear' | 'keep'
+  direction: CompanionDirection
+  reasons: string[]
+}
 
 export interface FiveSheet {
   problem: string
@@ -30,6 +50,8 @@ export interface ChatReply {
   sheet?: FiveSheet | null
   sawImage?: boolean
   practiceGuide?: PracticeGuide | null
+  companionTurn?: CompanionTurn | null
+  sceneInvitation?: boolean
 }
 
 /** 本段对话里用户看得见的文字消息，随请求一起发给服务端。 */
@@ -61,25 +83,38 @@ export interface AiDiagnostic {
   stage: 'fetch' | 'response' | 'response_json' | 'content' | 'success'
 }
 
-export interface AuthSessionResult {
-  token: string
-  username: string
-  vault?: Record<string, string | null>
-}
+export type LunarFootprintPosition = { area: 'surface' | 'hub'; x: number; y: number; z: number }
+export type LunarFootprintMarker = LunarFootprintPosition & { id: number }
+export type LunarGroundFootprint = LunarFootprintMarker & { mine: boolean }
+export type LunarFootprint = LunarFootprintMarker & { note: string }
+export type LunarFootprintMap = { own: LunarFootprint[]; others: LunarFootprintMarker[] }
+export type LunarFootprintCard = { id: number; mine: boolean; published: boolean; note: string | null }
 
 export interface NuoApi {
+  lunarFootprints: {
+    list(signal: AbortSignal, ownOnly?: boolean): Promise<LunarFootprintMap>
+    save(footprint: LunarFootprintPosition & { requestId: string; note: string; published: boolean }, signal: AbortSignal): Promise<{ saved: true; marker: LunarFootprintMarker }>
+    card(id: number, signal: AbortSignal): Promise<LunarFootprintCard>
+    publish(id: number, signal: AbortSignal): Promise<LunarFootprintCard>
+  }
+  feedback: {
+    submit(requestId: string, message: string, screenshots: string[]): Promise<{ id: number }>
+  }
   auth: {
-    register(username: string, password: string, vault: Record<string, string | null>): Promise<AuthSessionResult>
-    login(username: string, password: string): Promise<AuthSessionResult>
-    logout(): Promise<{ ok: boolean }>
-    me(): Promise<{ username: string }>
+    register(accountName: string, password: string, confirmPassword: string): Promise<NumericAccount>
+    login(accountName: string, password: string): Promise<NumericAccount>
+    loginLegacy(username: string, password: string): Promise<AccountIdentity>
+    logout(account?: string): Promise<{ ok: boolean }>
+    me(): Promise<{ username: string } | AccountIdentity>
+    records(account: string, kind: RecordKind): RecordsApi
+    legacyHistory(account: string): Promise<Record<string, string>>
     saveVault(data: Record<string, string | null>): Promise<{ ok: boolean }>
     ping(): Promise<{ ok: boolean }>
   }
   chat: {
     send(message: string, conversationId?: string, extra?: { reviseSheet?: boolean; sheet?: FiveSheet; image?: string; nickname?: string; history?: ChatHistoryItem[]; signal?: AbortSignal }): Promise<ChatReply>
     /** 优先流式；旧后端忽略 stream 字段时自动按普通 JSON 处理。 */
-    stream(message: string, conversationId?: string, options?: { nickname?: string; image?: string; history?: ChatHistoryItem[]; signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<ChatReply>
+    stream(message: string, conversationId?: string, options?: { nickname?: string; image?: string; history?: ChatHistoryItem[]; companion?: CompanionContext; signal?: AbortSignal; onDelta?: (text: string) => void }): Promise<ChatReply>
   }
   crisis: {
     check(message: string, sessionId?: string): Promise<CrisisCheckResult>
@@ -90,7 +125,8 @@ export interface NuoApi {
   }
   theater: {
     /** 演绎系统：把这段对话整理成木偶默剧剧本；没有人际场景时 script 为 null。结构由 features/theater 校验。 */
-    script(history: Array<{ role: 'user' | 'assistant'; text: string }>, previous?: unknown, signal?: AbortSignal): Promise<{ script: unknown | null }>
+    script(history: ChatHistoryItem[], signal?: AbortSignal, reasons?: string[]): Promise<{ script: unknown | null }>
+    alternatives(script: unknown, index: number, reason: string | undefined, signal: AbortSignal): Promise<{ options: string[] }>
   }
 }
 
@@ -147,24 +183,68 @@ function resolvedTimeZone(): string | undefined {
 
 export function createApi(): NuoApi {
   return {
+    lunarFootprints: {
+      list: (signal, ownOnly) => requestJson('/api/lunar/footprints' + (ownOnly ? '?view=own' : ''), { signal, cache: 'no-store' }),
+      save: (footprint, signal) => requestJson('/api/lunar/footprints', {
+        method: 'POST', body: JSON.stringify(footprint), signal
+      }),
+      card: (id, signal) => requestJson(`/api/lunar/footprints/${id}`, { signal, cache: 'no-store' }),
+      publish: (id, signal) => requestJson(`/api/lunar/footprints/${id}/publish`, { method: 'POST', body: '{}', signal }),
+    },
+    feedback: {
+      submit(requestId, message, screenshots) {
+        return requestJson('/api/feedback', {
+          method: 'POST',
+          body: JSON.stringify({ requestId, message, screenshots })
+        }, 60_000)
+      }
+    },
     auth: {
-      register(username, password, vault) {
-        return requestJson<AuthSessionResult>('/api/auth/register', {
+      register(accountName, password, confirmPassword) {
+        return requestJson('/api/auth/register', {
           method: 'POST',
-          body: JSON.stringify({ username, password, vault })
+          body: JSON.stringify({ accountName, password, confirmPassword })
         })
       },
-      login(username, password) {
-        return requestJson<AuthSessionResult>('/api/auth/login', {
+      login(accountName, password) {
+        return requestJson('/api/auth/login', {
           method: 'POST',
-          body: JSON.stringify({ username, password })
+          body: JSON.stringify({ accountName, password })
         })
       },
-      logout() {
-        return requestJson('/api/auth/logout', { method: 'POST', body: '{}' })
+      loginLegacy(username, password) {
+        return requestJson('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password, legacy: true })
+        })
+      },
+      logout(account) {
+        const query = account === undefined ? '' : `?account=${account}`
+        return requestJson(`/api/auth/logout${query}`, { method: 'POST', body: '{}' })
       },
       me() {
-        return requestJson('/api/auth/me')
+        return requestJson('/api/auth/me?resume=1')
+      },
+      records(account, kind) {
+        const url = `/api/auth/records?account=${account}&kind=${kind}`
+        const item = (id: string) => `${url}&id=${encodeURIComponent(id)}`
+        return {
+          async list() {
+            return (await requestJson<{ records: RecordVersion[] }>(url)).records
+          },
+          read(id) { return requestJson(item(id)) },
+          async put(id, base, data) {
+            try {
+              return await requestJson<{ revision: string }>(item(id), { method: 'PUT', body: JSON.stringify({ base, data }) })
+            } catch (error) {
+              if (error instanceof ApiRequestError && error.status === 409) return null
+              throw error
+            }
+          }
+        }
+      },
+      legacyHistory(account) {
+        return requestJson(`/api/auth/vault?account=${encodeURIComponent(account)}`)
       },
       saveVault(data) {
         return requestJson('/api/auth/vault', {
@@ -214,6 +294,7 @@ export function createApi(): NuoApi {
               image: options.image || undefined,
               nickname: options.nickname || undefined,
               history: options.history?.length ? options.history : undefined,
+              companion: options.companion,
               timeZone: resolvedTimeZone()
             })
           })
@@ -281,9 +362,14 @@ export function createApi(): NuoApi {
       }
     },
     theater: {
-      script(history, previous, signal) {
+      alternatives(script, index, reason, signal) {
+        return requestJson<{ options: string[] }>('/api/theater/alternatives', {
+          method: 'POST', signal, body: JSON.stringify({ script, index, reason })
+        })
+      },
+      script(history, signal, reasons) {
         return requestJson<{ script: unknown | null }>('/api/theater/script', {
-          method: 'POST', signal, body: JSON.stringify({ history, previous: previous ?? null })
+          method: 'POST', signal, body: JSON.stringify({ history, reasons })
         }, 70_000)
       }
     },

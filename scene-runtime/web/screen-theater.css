@@ -1,6 +1,22 @@
-/* 叠在 3D 电视屏幕上的木偶舞台 */
+/* 共享舞台在 3D 道具表面的显示 */
 .screen-theater { position: absolute; z-index: 5; overflow: hidden; border-radius: 9% / 11%; background: #050607; opacity: 0; transform: scale(.96); transition: opacity .45s ease, transform .45s ease; box-shadow: 0 0 18px #9fc7ff33; }
 .screen-theater.is-on { opacity: 1; transform: none; }
+.screen-theater[data-shape='circle'] { border-radius: 50%; background: #164552; box-shadow: 0 0 12px #9bf4ee80, inset 0 0 9px #d3fffbb0; }
+.screen-theater[data-shape='circle'] .screen-theater-glass {
+  background: radial-gradient(ellipse at 27% 16%, #e1ffff48, transparent 26%),
+    radial-gradient(circle, transparent 54%, #94e9f064 86%, #c9fffbd9 98%);
+}
+.screen-theater[data-shape='circle'] .theater-view { position: absolute; inset: 13% 9% 15%; width: auto; height: auto; }
+.screen-theater[data-shape='circle'] .theater-stage { --bubble-edge: 10cqw; border-radius: 36% / 24%; }
+.screen-theater[data-style='lcd'] { border-radius: .35%; box-shadow: 0 0 8px #0004; }
+.screen-theater[data-style='lcd'] .screen-theater-glass {
+  background: linear-gradient(145deg, #fff1df17, transparent 38%);
+}
+.screen-theater[data-style='shadow'] { border-radius: 1%; background: #f4dca8; box-shadow: 0 0 14px #ffdca058; }
+.screen-theater[data-style='shadow'] .screen-theater-glass {
+  background: linear-gradient(103deg,#8b5b2033, transparent 14% 86%, #8b5b2033),
+    repeating-linear-gradient(91deg, transparent 0 3px,#8356250b 3px 4px);
+}
 .screen-theater[hidden], .screen-theater-bar[hidden], .screen-theater-bar [hidden] { display: none !important; }
 /* 显像管玻璃：暗角 + 扫描线 + 一道反光，让画面像在屏幕里 */
 .screen-theater-glass { position: absolute; z-index: 10; inset: 0; pointer-events: none; border-radius: inherit;
@@ -15,4 +31,8 @@
 .screen-theater-bar button:focus-visible { outline: 2px solid #9fc7ff; outline-offset: 1px; }
 .screen-theater-progress { min-width: 2.6em; padding: 0 4px; color: #b8c2cc; font-variant-numeric: tabular-nums; text-align: center; }
 .screen-theater-leave { margin-left: 2px; background: #ffffff1a !important; }
+.screen-theater-review { position: absolute; z-index: 6; left: 50%; bottom: 52px; width: min(440px, calc(100% - 24px)); max-height: 48dvh; overflow: auto; margin: 0; transform: translateX(-50%); }
+#scene:has(.screen-theater-review[data-step]:not([data-step='prompt'])) .screen-theater-bar > :not([data-screen-leave]) { display: none; }
+#scene:has(.screen-theater-review[data-step='complete']) .screen-theater-bar { z-index: 8; }
+.screen-theater-review[data-step='complete'] { inset: 0; z-index: 7; width: 100%; max-height: none; border: 0; border-radius: 0; transform: none; }
 @media (prefers-reduced-motion: reduce) { .screen-theater { transition: none; } }

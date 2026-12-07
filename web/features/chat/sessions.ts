@@ -4,8 +4,11 @@ import type { AppContext } from '../../kernel/context'
 import { bindRecordActions } from '../../ui/recordActions'
 import { withoutChatSession } from './sessionRemoval.mjs'
 import { riskOfText } from './risk.ts'
-import { greetingFor } from './greeting.ts'
+import { greetingFor, isCurrentGreeting } from './greeting.ts'
 import { buildHistory } from './history.ts'
+import { companionThread } from './companion.ts'
+import { localRecordKey, localRecordsChanged, onLocalRecordsApplied } from '../../kernel/account-records.ts'
+import { savedChatId } from '../../kernel/account-record-sync.ts'
 
 export const chatSessionsFeature = {
   id: 'chatSessions',
@@ -51,6 +54,7 @@ export const chatSessionsFeature = {
             .ai-send-error-detail { opacity: .65; overflow-wrap: anywhere; }
             .ai-send-retry { margin-top: 6px; padding: 7px 12px; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 999px; font: inherit; cursor: pointer; }
             .ai-send-retry:disabled { opacity: .5; cursor: wait; }
+            .ai-companion-reason { color: inherit; background: transparent; text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; }
             .ai-waiting { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 4px;font-size:12px;color:var(--muted); }
             .ai-waiting button { flex-shrink:0;border:1px solid var(--line);border-radius:999px;padding:6px 10px;background:transparent;color:var(--text);font:inherit;cursor:pointer; }
             .ai-typing-message { align-items: flex-end; }
@@ -97,7 +101,8 @@ export const chatSessionsFeature = {
           aiPage.appendChild(planModal);
 
           // ===== 会话持久化（豆包式左侧栏） =====
-          const SESSIONS_KEY = 'nuo_chat_sessions';
+          const SESSIONS_KEY = localRecordKey('nuo_chat_sessions');
+          const SAFETY_PLAN_KEY = localRecordKey('nuo_safety_plan');
           let currentSession = null;
           let pendingDelivery = null;
 
@@ -113,13 +118,32 @@ export const chatSessionsFeature = {
             return { sessions: [], activeId: null };
           }
           function saveSessionStore(store) {
-            try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(store)); return true; } catch (e) {
+            try {
+              localStorage.setItem(SESSIONS_KEY, JSON.stringify(store));
+              localRecordsChanged('chats');
+              return true;
+            } catch {
               try {
+                const saved = new Map(loadSessionStore().sessions.map(session => [savedChatId(session), session]));
                 const slim = JSON.parse(JSON.stringify(store));
-                (slim.sessions || []).forEach((session) => (session.messages || []).forEach((item) => { delete item.image; }));
+                let skippedImage = false;
+                for (const session of slim.sessions) {
+                  const previous = saved.get(savedChatId(session));
+                  for (const item of session.messages || []) {
+                    if (!item.image || previous?.messages?.some(message => message.time === item.time &&
+                      message.role === item.role && message.text === item.text && message.image === item.image)) continue;
+                    delete item.image;
+                    skippedImage = true;
+                  }
+                }
                 localStorage.setItem(SESSIONS_KEY, JSON.stringify(slim));
+                localRecordsChanged('chats');
+                if (skippedImage) showToast('本机空间不足，这次的新图片未能保存');
                 return true;
-              } catch (err) { return false; }
+              } catch {
+                showToast('本机空间不足，这次的对话更改未能保存');
+                return false;
+              }
             }
           }
           const sessionListEl = document.getElementById('ai-session-list');
@@ -131,11 +155,6 @@ export const chatSessionsFeature = {
 
           function newBackendId() {
             return 'chat_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
-          }
-
-          /** 当前这段对话里用户看得见的文字，发给服务端，最多 12 条 / 6000 字。 */
-          function historySnapshot(exclude) {
-            return buildHistory(currentSession?.messages || [], exclude);
           }
 
           ctx.services.chat = {
@@ -151,11 +170,15 @@ export const chatSessionsFeature = {
               saveSessionStore(store); notifyPracticeContext();
             },
             practiceContext() {
+              const turns = currentSession?.messages || [];
+              const focus = companionThread(turns);
               return {
                 sessionId: currentSession?.id || '',
+                conversationId: currentSession ? conversationId() : '',
                 dismissedPracticeCycle: currentSession?.dismissedPracticeCycle,
                 pending: Boolean(pendingDelivery && pendingDelivery.sessionId === currentSession?.id),
-                messages: (currentSession?.messages || []).map((item) => ({
+                companion: focus.classified ? focus : undefined,
+                messages: turns.map((item) => ({
                   role: item.role, text: item.text || '', time: item.time,
                   sheet: item.sheet ? { ...item.sheet } : null,
                   riskLevel: item.riskLevel, sendError: item.sendError, practiceGuide: item.practiceGuide
@@ -349,10 +372,24 @@ export const chatSessionsFeature = {
           }
 
           const MAIN_ID = 'nuo-main';
+          const LAST_GREETING_KEY = localRecordKey('nuo_chat_last_greeting');
+          let lastGreeting = null;
+          try { lastGreeting = localStorage.getItem(LAST_GREETING_KEY); } catch { /* use in-memory history */ }
+
           function makeWelcomeMessage() {
-            let nickname = null;
-            try { nickname = ctx.storage.nickname.get(); } catch { /* 昵称不可用时用通用问候 */ }
-            return greetingFor(new Date(), { nickname });
+            const now = new Date();
+            lastGreeting = greetingFor(now, { previous: lastGreeting });
+            try { localStorage.setItem(LAST_GREETING_KEY, lastGreeting); } catch { /* use in-memory history */ }
+            return { role: 'assistant', text: lastGreeting, time: now.getTime() };
+          }
+
+          function prepareWelcomeMessage(session) {
+            const [first] = session.messages;
+            // 旧版或上一时段只留下问候时，用当前时段的开场白。
+            const unstartedMain = session.id === MAIN_ID && session.messages.length === 1 && first.role === 'assistant';
+            if (first && (!unstartedMain || isCurrentGreeting(new Date(), first.text))) return false;
+            session.messages = [makeWelcomeMessage()];
+            return true;
           }
           function ensureMainSession(store) {
             let main = store.sessions.find((s) => s.id === MAIN_ID);
@@ -374,7 +411,7 @@ export const chatSessionsFeature = {
               sections: (main.sections || []).map((item) => ({ ...item })),
               titleLocked: !!main.titleLocked,
               hiddenSectionTimes: [...(main.hiddenSectionTimes || [])],
-              backendId: main.backendId || main.id,
+              backendId: savedChatId(main),
               dismissedPracticeCycle: main.dismissedPracticeCycle,
               createdAt: main.createdAt || now,
               updatedAt: main.updatedAt || now,
@@ -387,12 +424,11 @@ export const chatSessionsFeature = {
             const main = ensureMainSession(store);
             main.backendId = newBackendId();
             delete main.dismissedPracticeCycle;
-            main.messages = [];
             main.title = '当前对话';
             main.sections = [];
             main.titleLocked = false;
             main.hiddenSectionTimes = [];
-            main.messages.push({ role: 'assistant', text: makeWelcomeMessage(), time: Date.now() });
+            main.messages = [makeWelcomeMessage()];
             main.updatedAt = Date.now();
             store.activeId = MAIN_ID;
             saveSessionStore(store);
@@ -403,11 +439,9 @@ export const chatSessionsFeature = {
             const main = ensureMainSession(store);
             // “主对话”跟随用户当前选择；重新打开页面不归档或清空它。
             currentSession = store.sessions.find((session) => session.id === store.activeId) || main;
-            if (!currentSession.messages.length) {
-              currentSession.messages.push({ role: 'assistant', text: makeWelcomeMessage(), time: Date.now() });
-            }
-            // 旧数据没有 backendId 时补一个，避免多浏览器共用 nuo-main。
-            if (!currentSession.backendId) currentSession.backendId = newBackendId();
+            prepareWelcomeMessage(currentSession);
+            // Derive the same ID before and after an older chat is opened or archived.
+            if (!currentSession.backendId) currentSession.backendId = savedChatId(currentSession);
             store.activeId = currentSession.id;
             saveSessionStore(store);
             renderSessionList();
@@ -418,16 +452,17 @@ export const chatSessionsFeature = {
             notifyPracticeContext();
             messages.innerHTML = '';
             if (!session || session.messages.length === 0) {
-              appendCrisisAIReply(makeWelcomeMessage());
+              const welcome = makeWelcomeMessage();
+              appendCrisisAIReply(welcome.text, undefined, welcome.time);
               applyConversationMood("low");
               return;
             }
             session.messages.forEach((m) => {
               if (m.role === 'user') {
-                messages.appendChild(renderUserBubble(m.text, m.image, m.time));
+                messages.appendChild(renderUserBubble(m.text, m.image, m.time, m.companionTurn?.reasons));
                 if (m.sendError) appendSendError(session.id, m);
               } else {
-                appendCrisisAIReply(m.text, m.sheet, m.time);
+                appendCrisisAIReply(m.text, m.sheet, m.time, m.sceneInvitation);
               }
             });
             const last = session.messages.at(-1);
@@ -518,7 +553,7 @@ export const chatSessionsFeature = {
               // A fresh backend conversation ID prevents deleted main-chat history returning.
               id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
               title: '当前对话', createdAt: Date.now(), updatedAt: Date.now(), sections: [],
-              messages: [{ role: 'assistant', text: makeWelcomeMessage(), time: Date.now() }]
+              messages: [makeWelcomeMessage()]
             }));
             if (!next || !saveSessionStore(next)) { showToast('删除未能保存，请稍后重试'); return; }
             window.clearTimeout(refineTimers.get(id)); refineTimers.delete(id);
@@ -534,7 +569,8 @@ export const chatSessionsFeature = {
             const store = loadSessionStore();
             const selected = store.sessions.find((session) => session.id === id);
             if (!selected) return;
-            selected.updatedAt = Date.now();
+            prepareWelcomeMessage(selected);
+            if (!selected.backendId) selected.backendId = savedChatId(selected);
             store.activeId = selected.id;
             saveSessionStore(store);
             currentSession = selected;
@@ -584,16 +620,34 @@ export const chatSessionsFeature = {
           // 恢复当前对话，其余对话只在“最近对话”中显示。
           refreshStoredOutlines();
           initChat();
+          let hasSyncedChatChanges = false;
+          function refreshSyncedChats() {
+            hasSyncedChatChanges = !!pendingDelivery;
+            if (hasSyncedChatChanges) return;
+            const store = loadSessionStore();
+            currentSession = store.sessions.find(session => session.id === store.activeId);
+            if (!currentSession) { initChat(); return; }
+            renderSessionList();
+            renderSessionMessages(currentSession);
+          }
+          onLocalRecordsApplied('chats', refreshSyncedChats);
           loadSessionStore().sessions.filter((session) => session.id !== MAIN_ID && (session.messages || []).some((item) => item.role === 'user')).slice(0, 5).forEach(scheduleRefine);
 
-          // 时段变化不再改写已显示的问候；新对话或重新打开时由 greetingFor 生成。
+          ctx.events.on('chat.opened', () => {
+            const store = loadSessionStore();
+            const active = store.sessions.find(session => session.id === store.activeId);
+            if (!active || !prepareWelcomeMessage(active)) return;
+            currentSession = active;
+            saveSessionStore(store);
+            renderSessionMessages(active);
+          });
 
           // 清空当前会话（同时清掉已保存的这条会话内容）
           const clearBtn = document.getElementById('ai-clear-button');
           if (clearBtn) {
             clearBtn.addEventListener('click', () => {
               if (!currentSession) return;
-              currentSession.messages = [];
+              currentSession.messages = [makeWelcomeMessage()];
               currentSession.title = '新对话';
               currentSession.sections = [];
               const store = loadSessionStore();
@@ -605,12 +659,13 @@ export const chatSessionsFeature = {
             });
           }
 
-          // 左侧历史会话抽屉：点「☰」拉出，点遮罩 / ✕ / 选中 / 新建后收起
+          // 文字页和 3D 页共用历史会话抽屉。
           const aiSidebarEl = document.getElementById('ai-sidebar');
           const aiSidebarBackdrop = document.getElementById('ai-sidebar-backdrop');
-          const historyBtn = document.getElementById('ai-history-btn');
           const sidebarClose = document.getElementById('ai-sidebar-close');
-          function openDrawer() {
+          let historyTrigger = null;
+          function openDrawer(trigger) {
+            historyTrigger = trigger;
             renderSessionList();
             aiPage.classList.add('ai-drawer-visible');
             if (aiSidebarEl) {
@@ -619,20 +674,22 @@ export const chatSessionsFeature = {
               aiSidebarEl.classList.add('ai-sidebar-open');
             }
             aiSidebarBackdrop?.classList.add('ai-backdrop-visible');
-            historyBtn?.setAttribute('aria-expanded', 'true');
+            historyTrigger.setAttribute('aria-expanded', 'true');
             sidebarClose?.focus();
           }
           function closeDrawer() {
             recordActionBindings.forEach(dispose => dispose()); recordActionBindings = [];
-            if (aiSidebarEl?.contains(document.activeElement)) historyBtn?.focus();
+            const trigger = aiSidebarEl?.classList.contains('ai-sidebar-open') ? historyTrigger : null;
             aiPage.classList.remove('ai-drawer-visible');
+            trigger?.focus({ preventScroll: true });
             if (aiSidebarEl) {
               aiSidebarEl.classList.remove('ai-sidebar-open');
               aiSidebarEl.setAttribute('aria-hidden', 'true');
               aiSidebarEl.inert = true;
             }
             aiSidebarBackdrop?.classList.remove('ai-backdrop-visible');
-            historyBtn?.setAttribute('aria-expanded', 'false');
+            historyTrigger?.setAttribute('aria-expanded', 'false');
+            historyTrigger = null;
           }
           document.addEventListener('keydown', (event) => {
             if (!aiSidebarEl?.classList.contains('ai-sidebar-open')) return;
@@ -643,7 +700,10 @@ export const chatSessionsFeature = {
             if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
             else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
           });
-          if (historyBtn) historyBtn.addEventListener('click', openDrawer);
+          aiPage.addEventListener('click', event => {
+            const trigger = event.target instanceof Element && event.target.closest('button[aria-controls="ai-sidebar"]');
+            if (trigger) openDrawer(trigger);
+          });
           if (sidebarClose) sidebarClose.addEventListener('click', closeDrawer);
           if (aiSidebarBackdrop) aiSidebarBackdrop.addEventListener('click', closeDrawer);
 
@@ -716,10 +776,10 @@ export const chatSessionsFeature = {
           
           function showHighRiskSignal() { banner.classList.add("crisis-ai-visible"); }
           function openHotlineFromRisk() { crisisPanel.classList.add("crisis-panel-visible"); crisisPanel.querySelector('[data-crisis-action="hotline"]')?.click(); }
-          function loadSafetyPlan() { try { return JSON.parse(localStorage.getItem("nuo_safety_plan") || "{}"); } catch (error) { return {}; } }
+          function loadSafetyPlan() { try { return JSON.parse(localStorage.getItem(SAFETY_PLAN_KEY) || "{}"); } catch (error) { return {}; } }
           function openSafetyPlan() { const plan = loadSafetyPlan(); planModal.querySelectorAll("[data-plan-field]").forEach((field) => { field.value = plan[field.dataset.planField] || ""; }); planModal.classList.add("crisis-ai-visible"); }
-          function saveSafetyPlan() { const plan = {}; planModal.querySelectorAll("[data-plan-field]").forEach((field) => { plan[field.dataset.planField] = field.value.trim(); }); localStorage.setItem("nuo_safety_plan", JSON.stringify(plan)); planModal.classList.remove("crisis-ai-visible"); }
-          function renderUserBubble(text, image, time) {
+          function saveSafetyPlan() { const plan = {}; planModal.querySelectorAll("[data-plan-field]").forEach((field) => { plan[field.dataset.planField] = field.value.trim(); }); localStorage.setItem(SAFETY_PLAN_KEY, JSON.stringify(plan)); planModal.classList.remove("crisis-ai-visible"); }
+          function renderUserBubble(text, image, time, reasons = []) {
             const user = document.createElement('div');
             user.className = 'ai-message ai-user' + (image ? ' ai-has-photo' : '');
             if (time) user.dataset.msgTime = String(time);
@@ -734,15 +794,29 @@ export const chatSessionsFeature = {
             if (shown) {
               const bubble = document.createElement('div');
               bubble.className = 'ai-message-bubble';
-              bubble.textContent = shown;
+              const ranges = reasons.map(reason => [shown.indexOf(reason), reason.length])
+                .filter(([start]) => start >= 0).sort(([a], [b]) => a - b);
+              let cursor = 0;
+              for (const [start, length] of ranges) {
+                if (start + length <= cursor) continue;
+                bubble.append(shown.slice(cursor, Math.max(cursor, start)));
+                const mark = document.createElement('mark');
+                mark.className = 'ai-companion-reason';
+                mark.title = '这段对话的陪伴重点';
+                mark.textContent = shown.slice(Math.max(cursor, start), start + length);
+                bubble.appendChild(mark);
+                cursor = start + length;
+              }
+              bubble.append(shown.slice(cursor));
               user.appendChild(bubble);
             }
             return user;
           }
-          function appendCrisisAIReply(text, sheet, messageTime) {
+          function appendCrisisAIReply(text, sheet, messageTime, sceneInvitation = false) {
             const message = document.createElement("div");
             message.className = "ai-message ai-assistant";
             if (messageTime) message.dataset.msgTime = String(messageTime);
+            if (sceneInvitation) message.dataset.sceneInvitation = 'true';
             const crisisAvatarSvg = ctx.services.mascot?.getFace("normal") || '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16 L6 6 L16 12"/><path d="M30 16 L34 6 L24 12"/><ellipse cx="20" cy="22" rx="13" ry="11" transform="rotate(-6 20 22)"/><path d="M13 20 Q15 18 17 20"/><path d="M23 20 Q25 18 27 20"/><path d="M19 24 L21 24 L20 25.5 Z" fill="currentColor" stroke="none"/></svg>';
             message.innerHTML = '<span class="ai-message-avatar cat-normal">' + crisisAvatarSvg + '</span><div class="ai-message-bubble"></div>';
             message.querySelector(".ai-message-bubble").textContent = text;
@@ -831,7 +905,6 @@ export const chatSessionsFeature = {
             let session = store.sessions.find((item) => item.id === sessionId && hasMessage(item))
               || store.sessions.find(hasMessage);
             if (!session) return null;
-            if (currentSession && currentSession.id === session.id && hasMessage(currentSession)) session = currentSession;
             const user = session.messages.find((item) => item.role === 'user' && item.time === sentUser.time && item.text === sentUser.text);
             update(session, user);
             session.updatedAt = Date.now();
@@ -934,25 +1007,40 @@ export const chatSessionsFeature = {
               notifyPracticeContext();
               let result;
               let streamBubble = null;
+              let streamText = '';
+              let streamPaint = 0;
+              function paintStream() {
+                streamPaint = 0;
+                if (!streamText || currentSession?.id !== sessionId) return;
+                if (typing.isConnected) typing.remove();
+                if (!streamBubble) {
+                  streamBubble = document.createElement('div');
+                  streamBubble.className = 'ai-message ai-assistant';
+                  streamBubble.innerHTML = '<span class="ai-message-avatar" aria-hidden="true">' + (ctx.services.mascot?.getFace('normal') || FALLBACK_FACE) + '</span><div class="ai-message-bubble"></div>';
+                  messages.appendChild(streamBubble);
+                }
+                const bubble = streamBubble.querySelector('.ai-message-bubble');
+                if (bubble) bubble.textContent += streamText;
+                streamText = '';
+                if (!messages.closest('[data-scene-fullscreen]')) messages.scrollTop = messages.scrollHeight;
+              }
+              const sendingSession = currentSession?.id === sessionId ? currentSession : findSession(sessionId);
+              const turns = sendingSession?.messages || [];
+              const sentIndex = turns.findIndex(turn => turn.role === 'user' && turn.time === savedUser.time && turn.text === savedUser.text);
+              const preceding = sentIndex < 0 ? turns : turns.slice(0, sentIndex);
+              const { phase, direction, reasons, sceneInvited } = companionThread(preceding);
               try {
-                const backendId = findSession(sessionId)?.backendId || sessionId;
-                const history = historySnapshot(savedUser);
+                const backendId = sendingSession?.backendId || sessionId;
+                const history = buildHistory(preceding);
                 result = await ctx.api.chat.stream(message, backendId, {
                   nickname: ctx.storage.nickname.get() || undefined,
                   history,
+                  companion: { phase, direction, reasons, sceneInvited },
                   ...(image ? { image } : {}),
                   signal: controller.signal,
                   onDelta(text) {
-                    if (typing.isConnected) typing.remove();
-                    if (!streamBubble) {
-                      streamBubble = document.createElement('div');
-                      streamBubble.className = 'ai-message ai-assistant';
-                      streamBubble.innerHTML = '<span class="ai-message-avatar" aria-hidden="true">' + (ctx.services.mascot?.getFace('normal') || FALLBACK_FACE) + '</span><div class="ai-message-bubble"></div>';
-                      messages.appendChild(streamBubble);
-                    }
-                    const bubble = streamBubble.querySelector('.ai-message-bubble');
-                    if (bubble) bubble.textContent += text;
-                    messages.scrollTop = messages.scrollHeight;
+                    streamText += text;
+                    if (!streamPaint) streamPaint = requestAnimationFrame(paintStream);
                   }
                 });
               } catch (error) {
@@ -975,8 +1063,8 @@ export const chatSessionsFeature = {
                   return;
                 }
                 result = { riskLevel: level, reply: '我听见你现在很难受。请先照顾好当下的自己，需要时可以联系下面的帮助资源。' };
-              }
-              if (image && result.sawImage !== true && result.riskLevel !== 'high') {
+              } finally { cancelAnimationFrame(streamPaint); }
+              if (image && result.sawImage !== true && result.riskLevel !== 'high' && result.replySource !== 'safety') {
                 result = { riskLevel: result.riskLevel || 'low', reply: '这张图片我这边还没看见图里的内容。你可以用一句话告诉我，画面里是什么？', sheet: null };
               }
               if (!result.reply?.trim()) throw new Error('刚才那边没接上，再试一次？');
@@ -985,7 +1073,8 @@ export const chatSessionsFeature = {
               const delivered = saveDelivery(sessionId, savedUser, (session, user) => {
                 delete user.sendError;
                 if (image) { user.image = image; user.hadImage = true; }
-                session.messages.push({ role: 'assistant', text: replyText, time: Date.now(), sheet, riskLevel:result.riskLevel, practiceGuide: result.practiceGuide || null });
+                if (result.companionTurn !== undefined) user.companionTurn = result.companionTurn;
+                session.messages.push({ role: 'assistant', text: replyText, time: Date.now(), sheet, riskLevel:result.riskLevel, practiceGuide: result.practiceGuide || null, ...(result.sceneInvitation && { sceneInvitation: true }) });
               });
               if (!delivered || !currentSession || currentSession.id !== delivered.id) {
                 if (avatar) throw new Error('对话切走了，回到刚才那段再试。');
@@ -995,7 +1084,6 @@ export const chatSessionsFeature = {
               showCrisisPanelByRisk(result.riskLevel);
               ctx.events.emit('chat.risk', { level: result.riskLevel });
               if (message && result.riskLevel !== 'high') ctx.events.emit('chat.userSaid', { text: message });
-              if (result.riskLevel !== 'high') ctx.events.emit('chat.roundDelivered', { sessionId: delivered.id });
               if (result.riskLevel === 'high') {
                 showHighRiskSignal();
                 if (!autoSootheShown) { autoSootheShown = true; openSoothingExercise(); }
@@ -1009,6 +1097,7 @@ export const chatSessionsFeature = {
             } finally {
               sending = false;
               pendingDelivery = null;
+              if (hasSyncedChatChanges) refreshSyncedChats();
               notifyPracticeContext();
               window.clearTimeout(waitTimer); typing.remove();
               sendButton.disabled = false; sendButton.removeAttribute('aria-busy');

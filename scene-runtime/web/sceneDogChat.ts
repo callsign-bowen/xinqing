@@ -3,7 +3,6 @@ import { findAvatarChatBridge } from './kernel/avatarChat';
 import { createDogConversation } from './sceneDogConversation';
 import { dogChatLayout } from './sceneDogChatLayout';
 import { createDictation, type RecognitionConstructor } from './features/chat/dictation';
-import './sceneDogChat.css';
 
 interface Options {
   host: HTMLElement;

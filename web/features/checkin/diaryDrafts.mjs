@@ -1,7 +1,6 @@
 import { imagesFrom, partsFromDay, MAX_DIARY_TEXT } from './records.mjs'
 import { DIARY_MASCOTS } from './mascotIds.mjs'
 
-const PREFIX = 'nuo_diary_draft_v1:'
 export const dayDraftKey = day => 'day:' + day
 export const editDraftKey = id => 'edit:' + String(id)
 export function normalizeDiaryDraft(value) {
@@ -21,6 +20,8 @@ export function normalizeDiaryDraft(value) {
 export function createDiaryDraftStore(options = {}) {
   let { storage, database } = options
   const { now = Date.now, debounceMs = 180 } = options
+  const scope = options.scope ? `-scope-${options.scope}` : ''
+  const PREFIX = `nuo_diary_draft_v1${scope}:`
   if (!Object.hasOwn(options, 'storage')) { try { storage = globalThis.localStorage } catch { /* Optional synchronous backup. */ } }
   if (!Object.hasOwn(options, 'database')) { try { database = globalThis.indexedDB } catch { /* Optional persistent database. */ } }
   const memory = new Map(), pending = new Map()
@@ -28,7 +29,7 @@ export function createDiaryDraftStore(options = {}) {
   const dbReady = new Promise(resolve => {
     if (!database) { resolve(null); return }
     try {
-      const request = database.open('nuo-diary-drafts-v1', 1)
+      const request = database.open(`nuo-diary-drafts-v1${scope}`, 1)
       request.onupgradeneeded = () => request.result.createObjectStore('drafts', { keyPath: 'key' })
       request.onsuccess = () => { request.result.onversionchange = () => request.result.close(); resolve(request.result) }
       request.onerror = request.onblocked = () => resolve(null)

@@ -1,126 +1,169 @@
-/* 木偶舞台：弹窗播放器和 3D 场景里的电视共用。实体剧场配色，不随主题变。 */
 .theater-view { position: relative; }
 .theater-view [hidden] { display: none !important; }
-.theater-sign:empty { display: none; }
-.theater-intertitle small { line-height: 1.6; }
-.theater-stage { position: relative; width: 100%; aspect-ratio: 16 / 10; max-height: 56dvh; overflow: hidden; border-radius: 14px; background: #2a1c16; box-shadow: inset 0 0 0 6px #6b4126, inset 0 0 0 9px #3d2416; isolation: isolate; }
-.theater-wall { position: absolute; inset: 0 0 18% 0; background: radial-gradient(ellipse at 50% 30%, #e8d6b8 0%, #c9ab83 55%, #8a6a4c 100%); }
-.theater-floor { position: absolute; inset: auto 0 0 0; height: 20%; background: repeating-linear-gradient(90deg, #8b5a36 0 11%, #7a4d2d 11% 11.6%), #8b5a36; box-shadow: inset 0 6px 10px #0004; }
-.theater-sign { position: absolute; z-index: 1; top: 13%; left: 50%; max-width: 70%; padding: 3px 12px; border-radius: 4px; color: #4b3424; background: #f4e7cf; box-shadow: 0 2px 0 #0002; font-size: 12px; transform: translateX(-50%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.theater-spot { position: absolute; z-index: 1; top: 0; bottom: 0; left: var(--x, 50%); width: 34%; background: radial-gradient(ellipse 50% 60% at 50% 72%, #fff6d955, transparent 70%); transform: translateX(-50%); transition: left .9s ease, opacity .4s ease; pointer-events: none; opacity: 0; }
+.theater-stage { position: relative; isolation: isolate; container-type: inline-size; width: 100%; aspect-ratio: 1.88; max-height: 56dvh; overflow: hidden; border-radius: 12px; background: #221714; }
+.theater-wall { position: absolute; inset: 0; background: #3a2523 var(--theater-scenery) center / 100% 100% no-repeat; }
+.theater-wall::after { position: absolute; inset: 0; content: ''; background: #24150f; opacity: .55; }
+.theater-stage[data-state='opening'] .theater-wall::after { animation: th-lights 2.4s both; }
+.theater-stage[data-state='open'] .theater-wall::after { opacity: .03; }
+.theater-stage[data-lighting='thought'] .theater-wall::after { background: #160f16; opacity: .85; }
+.theater-set { position: absolute; z-index: 1; inset: 23% 21% 8%; pointer-events: none; opacity: .68; }
+.theater-set i { position: absolute; display: none; }
+.theater-stage[data-set] .theater-set i:nth-child(1) { left: 34%; bottom: 0; width: 37%; height: 24%; border-top: 4px solid #a37552; border-inline: 5px solid #644633; background: linear-gradient(#986545a0, #986545a0) top / 100% 24% no-repeat; transform: perspective(85px) rotateX(-10deg); }
+.theater-stage[data-set='room'] .theater-set i:nth-child(1), .theater-stage[data-set='work'] .theater-set i:nth-child(1), .theater-stage[data-set='school'] .theater-set i:nth-child(1) { display: block; }
+.theater-stage[data-set='room'] .theater-set i:nth-child(2) { display: block; left: 55%; bottom: 24%; width: 11%; height: 24%; clip-path: polygon(22% 0, 78% 0, 100% 57%, 56% 57%, 56% 92%, 75% 92%, 75% 100%, 25% 100%, 25% 92%, 44% 92%, 44% 57%, 0 57%); background: linear-gradient(#b36041, #e4af76 57%, #815539 58%); }
+.theater-stage[data-set='work'] .theater-set i:nth-child(2), .theater-stage[data-set='school'] .theater-set i:nth-child(2) { display: block; left: 36%; top: 10%; width: 34%; height: 38%; border: 3px solid #956c52; border-radius: 4%; background: linear-gradient(145deg, #d2bf9da0, #eee0be80); }
+.theater-stage[data-set='school'] .theater-set i:nth-child(2) { background: #425953b8; }
+.theater-sign { position: absolute; z-index: 1; top: 16%; left: 50%; max-width: 64%; overflow: hidden; color: #fff5db; font-size: clamp(8px, 2.4cqw, 13px); text-shadow: 0 1px 4px #281614; transform: translateX(-50%); white-space: nowrap; text-overflow: ellipsis; }
+.theater-sign:empty, .theater-stage[data-state='opening'] .theater-sign { display: none; }
+.theater-spot { position: absolute; z-index: 1; inset: 15% auto 4%; left: var(--x, 50%); width: 44%; background: radial-gradient(ellipse at 50% 78%, #fff0b33c, transparent 66%); transform: translateX(-50%); transition: left .65s ease, opacity .42s ease; pointer-events: none; opacity: 0; }
+.theater-stage[data-lighting='thought'] .theater-spot {
+  top: 9%;
+  bottom: 0;
+  width: 45%;
+  background: radial-gradient(ellipse at 50% 90%, #ffd38b83, transparent 65%),
+    linear-gradient(180deg, #ffedb9c4, #ffd28b40 80%, transparent);
+  clip-path: polygon(46% 0, 54% 0, 92% 94%, 78% 100%, 22% 100%, 8% 94%);
+  transition: opacity .25s ease;
+}
+.theater-stage[data-lighting='thought'] .theater-set { filter: brightness(.33); }
 .theater-cast { position: absolute; z-index: 2; inset: 0; }
-.theater-valance { position: absolute; z-index: 4; inset: 0 0 auto 0; height: 11%; background: radial-gradient(circle at 50% 100%, transparent 62%, #8e1f24 63%) 0 0 / 8% 100% repeat-x, linear-gradient(#a8262c, #8e1f24); box-shadow: 0 3px 6px #0005; }
-.theater-curtain { position: absolute; z-index: 3; top: 0; bottom: 0; width: 52%; background: repeating-linear-gradient(90deg, #9e2329 0 4%, #7c171c 6%, #9e2329 8%); box-shadow: 0 0 18px #0007; transition: transform 1.1s cubic-bezier(.6, .1, .3, 1); }
-.theater-curtain-l { left: 0; transform-origin: left; }
-.theater-curtain-r { right: 0; transform-origin: right; }
-.theater-stage[data-state='open'] .theater-curtain-l { transform: translateX(-92%); }
-.theater-stage[data-state='open'] .theater-curtain-r { transform: translateX(92%); }
-.theater-intertitle { position: absolute; z-index: 5; top: 50%; left: 50%; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 46%; max-width: 78%; padding: 16px 22px; border: 3px double #e8d6b0; border-radius: 6px; color: #f4ead6; background: #1c1714ee; text-align: center; transform: translate(-50%, -50%); font-family: "Songti SC", "STSong", "SimSun", serif; }
-.theater-intertitle strong { font-size: clamp(18px, 4vw, 26px); font-weight: 500; letter-spacing: .08em; }
-.theater-intertitle small { color: #cdbf9f; font-size: 12px; }
-.theater-shake { animation: th-shake .35s ease 1; }
 
-/* ===== 字幕卡（默剧的台词） ===== */
-.theater-caption { display: flex; min-height: 64px; flex-direction: column; justify-content: center; gap: 2px; margin-top: 10px; padding: 10px 14px; border-radius: 10px; color: #f4ead6; background: #1c1714; font-family: "Songti SC", "STSong", "SimSun", serif; }
-.theater-caption[data-empty='true'] { opacity: .35; }
-.theater-caption-name { color: #cdbf9f; font-size: 12px; font-family: inherit; }
-.theater-caption-line { margin: 0; font-size: 17px; line-height: 1.6; overflow-wrap: anywhere; }
-.theater-caption[data-loud='true'] .theater-caption-line { font-size: 20px; font-weight: 600; letter-spacing: .03em; }
-.theater-caption-line em { margin-left: 6px; padding: 1px 6px; border: 1px solid #cdbf9f88; border-radius: 6px; color: #cdbf9f; font-size: 11px; font-style: normal; vertical-align: middle; }
+.theater-curtain { position: absolute; z-index: 3; top: 7%; bottom: 0; width: 50.2%; pointer-events: none; background: repeating-linear-gradient(91deg, #54131a24, #d45c423d 7%, #f77d4e32 9%, #3c0f1a83 15%, #430f1726 20%), linear-gradient(160deg, #8c272a, #922323 45%, #581821 100%); box-shadow: 0 0 20px #270809a0; }
+.theater-curtain::after { position: absolute; inset: auto 0 0; height: 2.3%; content: ''; background: linear-gradient(#dd8b5444, #5c1a2155); }
+.theater-curtain-l { left: 0; --th-curtain-gap: -19%; --th-curtain-out: -103%; }
+.theater-curtain-r { right: 0; --th-curtain-gap: 19%; --th-curtain-out: 103%; }
+.theater-stage[data-state='opening'] .theater-curtain { animation: th-open 2.3s both; }
+.theater-stage[data-state='open'] .theater-curtain { transform: translateX(var(--th-curtain-out)); }
+@keyframes th-open {
+  0%, 12% { transform: translateX(0); }
+  39%, 47% { transform: translateX(var(--th-curtain-gap)); }
+  100% { transform: translateX(var(--th-curtain-out)); }
+}
+@keyframes th-lights { 0%, 17% { opacity: .63; } 48% { opacity: .34; } 100% { opacity: .03; } }
+.theater-intertitle { position: absolute; z-index: 4; top: 50%; left: 50%; display: grid; gap: .15em; width: max-content; max-width: 76%; padding: .6em .9em; border: 1px solid #d7ae7077; border-radius: 9px; color: #fff0d3; background: #241818e8; text-align: center; transform: translate(-50%, -50%); font: 400 clamp(9px, 2.8cqw, 16px)/1.55 "Songti SC", "STSong", "SimSun", serif; }
+.theater-intertitle[data-kind='opening'] { top: 17%; animation: th-title 2.7s both; }
+.theater-intertitle strong { font-size: 1.25em; font-weight: 500; }
+.theater-intertitle small { color: #e9cea6; }
+@keyframes th-title { 0%, 43% { opacity: 0; } 69%, 100% { opacity: 1; } }
+.theater-stage[data-state='opening'][data-playing='false'] :is(.theater-curtain, .theater-intertitle),
+.theater-stage[data-state='opening'][data-playing='false'] .theater-wall::after { animation-play-state: paused; }
+.theater-shake .theater-cast { animation: th-shake .26s ease 1; }
+@keyframes th-shake { 30% { transform: translateX(-.55%); } 68% { transform: translateX(.55%); } }
 
-/* ===== 木偶 ===== */
-.theater-puppet { position: absolute; top: 0; bottom: 6%; left: var(--x, 50%); width: 17%; transform: translateX(-50%); transition: left .9s cubic-bezier(.45, .05, .35, 1), opacity .4s ease; }
+.theater-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.theater-bubble {
+  --bubble-max: min(59cqw, 19rem);
+  --edge: var(--bubble-edge, 5cqw);
+  /* The bubble follows the actor. Limit its horizontal shift so long lines stay in the stage. */
+  --shift: clamp(calc(var(--edge) + var(--bubble-max) / 2 - var(--speaker-x)),
+    var(--bubble-offset), calc(100cqw - var(--edge) - var(--bubble-max) / 2 - var(--speaker-x)));
+  position: absolute;
+  left: calc(50% + var(--shift));
+  bottom: calc(min(var(--actor-width) * .85, 85%) + .4em);
+  width: max-content;
+  max-width: var(--bubble-max);
+  padding: .55em 1em;
+  border: 1px solid #c6b8aa;
+  border-radius: 1.65em;
+  background: #fff;
+  box-shadow: 0 2px 8px #42251426;
+  color: #302720;
+  font: 500 clamp(11px, 2.65cqw, 17px)/1.42 system-ui, "Microsoft YaHei", sans-serif;
+  overflow-wrap: anywhere;
+  text-align: center;
+  text-wrap: pretty;
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation: th-bubble-in .16s ease-out both;
+}
+.theater-bubble::after {
+  position: absolute;
+  top: calc(100% - .3em);
+  left: clamp(.7em, calc(50% - var(--shift)), calc(100% - .7em));
+  width: .67em;
+  height: .67em;
+  border-bottom: 1px solid #c6b8aa;
+  border-right: 1px solid #c6b8aa;
+  border-radius: 0 0 2px;
+  background: #fff;
+  content: '';
+  transform: translateX(-50%) rotate(45deg);
+}
+.theater-bubble small { display: inline-block; margin-inline-start: .38em; color: #66584b; font-size: .77em; white-space: nowrap; }
+.theater-bubble[data-kind='thought'] { border-style: dashed; }
+.theater-bubble[data-kind='thought']::after { border-style: none dashed dashed none; }
+.theater-puppet[data-act='shout'] .theater-bubble { font-weight: 700; }
+@keyframes th-bubble-in { from { opacity: 0; transform: translate(-50%, .22em); } }
+
+.theater-puppet { --actor-width: 26cqw; position: absolute; left: var(--x, 50%); bottom: 2%; width: var(--actor-width); height: 78%; transform: translateX(-50%); transition: left .88s cubic-bezier(.45, .05, .35, 1), opacity .4s ease; }
+.theater-cast[data-count='group'] .theater-puppet { --actor-width: 20cqw; }
+.theater-puppet[data-active='true'] { z-index: 1; }
 .theater-puppet[data-offstage='true'] { opacity: 0; }
-.theater-puppet .puppet-control { position: absolute; top: 0; left: 50%; width: 78%; height: 3.5%; border-radius: 3px; background: linear-gradient(#a7774c, #7a5230); box-shadow: 0 2px 2px #0004; transform: translateX(-50%); animation: th-bob 2.8s ease-in-out infinite; }
-.theater-puppet .puppet-control span { position: absolute; top: -60%; left: 46%; width: 8%; height: 220%; border-radius: 2px; background: #7a5230; }
-.puppet-strings { position: absolute; top: 3.5%; left: 0; right: 0; height: 26%; animation: th-bob 2.8s ease-in-out infinite; }
-.puppet-strings i { position: absolute; top: 0; bottom: 0; width: 1px; background: #f6efe399; }
-.puppet-strings i:nth-child(1) { left: 50%; }
-.puppet-strings i:nth-child(2) { left: 18%; bottom: -22%; }
-.puppet-strings i:nth-child(3) { left: 82%; bottom: -22%; }
-.puppet-body { position: absolute; left: 0; right: 0; bottom: 6%; height: 70%; animation: th-bob 2.8s ease-in-out infinite; }
-.puppet-svg, .puppet-full { display: block; width: 100%; height: 100%; overflow: visible; object-fit: contain; filter: drop-shadow(0 4px 3px #0004); }
-.theater-puppet[data-active='true'] .puppet-svg, .theater-puppet[data-active='true'] .puppet-full { filter: drop-shadow(0 0 6px #fff7) drop-shadow(0 4px 3px #0004); }
-.puppet-name { position: absolute; bottom: 0; left: 50%; padding: 1px 7px; border-radius: 8px; color: #f4ead6; background: #1c1714c0; font-size: 11px; white-space: nowrap; transform: translateX(-50%); }
-.puppet-svg g { transform-box: view-box; }
-.puppet-flip { transform-origin: 60px 120px; transition: transform .45s ease; }
-.theater-puppet[data-facing='-1'] .puppet-flip { transform: scaleX(-1); }
-.puppet-lean { transform-origin: 60px 222px; transition: transform .5s ease; }
-.puppet-svg [data-part] { transition: transform .45s ease; }
-.puppet-cheeks, .puppet-tears { opacity: 0; transition: opacity .4s ease; }
-.theater-puppet[data-mood='angry'] .puppet-cheeks { opacity: .8; }
-.theater-puppet[data-mood='hurt'] .puppet-cheeks, .theater-puppet[data-mood='anxious'] .puppet-cheeks { opacity: .35; }
-.theater-puppet[data-act='cry'] .puppet-tears { opacity: 1; animation: th-tears 1s ease-in infinite; }
+.puppet-svg { position: absolute; inset: auto 0 0; display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 2px #20100355); }
+.theater-stage[data-lighting='thought'] .theater-puppet:not([data-active='true']) .puppet-svg { filter: brightness(0); }
+.theater-stage[data-lighting='thought'] .theater-puppet:not([data-active='true']) .puppet-name { opacity: .58; }
+.puppet-contact { position: absolute; left: 20%; right: 20%; bottom: 6%; height: 8%; border-radius: 50%; background: radial-gradient(ellipse, #2b160c73, transparent 72%); transform: scaleY(.6); }
+.puppet-name { position: absolute; bottom: 2%; left: 50%; max-width: 98%; padding: 1px 5px; overflow: hidden; border-radius: 4px; color: #fff0d3; background: #2c201bc9; font-size: clamp(7px, 2.1cqw, 11px); white-space: nowrap; text-overflow: ellipsis; transform: translateX(-50%); }
+.actor-rig { transform-box: view-box; transform-origin: 50% 87%; transition: transform .4s ease; animation: th-breathe 3.9s ease-in-out infinite; }
+.theater-puppet:nth-child(even) .actor-rig { animation-delay: -.9s; }
+.actor-eye, .actor-mouth, .actor-speaking { transform-box: fill-box; transform-origin: center; }
+.actor-eye { transform: scaleY(var(--eye-height, 1)); animation: th-blink 5.2s 1.1s infinite; }
+.theater-puppet:nth-child(even) .actor-eye { animation-delay: 2.05s; }
+.actor-pupil { transform: translateX(calc(var(--facing, 1) * 2.8px)); transition: transform .3s ease; }
+.actor-speaking { opacity: 0; }
+.theater-puppet[data-listening] .actor-rig, .theater-puppet[data-act='listen'] .actor-rig { animation: th-listen .75s both; }
+.theater-puppet[data-speaking] .actor-speaking { animation: th-mouth var(--speech-period, .42s) ease-in-out 4; }
+.theater-puppet[data-speaking] .actor-mouth { animation: th-lips var(--speech-period, .42s) ease-in-out 4; }
+.theater-puppet[data-act='speak'] .actor-rig { animation: th-speech .92s ease 2; }
+.theater-puppet:is([data-mood='sad'], [data-mood='hurt'], [data-mood='cold'], [data-mood='hesitant']) { --speech-period: .58s; }
+.theater-puppet:is([data-mood='happy'], [data-mood='angry'], [data-mood='surprised']) { --speech-period: .34s; }
+.theater-puppet[data-act='speak']:is([data-mood='sad'], [data-mood='hurt'], [data-mood='cold']) .actor-rig { animation: th-release 1.2s ease both; }
+.theater-puppet[data-act='speak']:is([data-mood='sad'], [data-mood='hurt']) .actor-pupil { transform: translate(calc(var(--facing, 1) * 1.8px), 2px); }
+.theater-puppet[data-act='speak']:is([data-mood='hesitant'], [data-mood='anxious']) .actor-rig { animation: th-hesitate 1.15s ease both; }
+.theater-puppet[data-act='speak']:is([data-mood='hesitant'], [data-mood='anxious']) .actor-pupil { animation: th-glance 1.15s ease both; }
+.theater-puppet[data-act='speak']:is([data-mood='happy'], [data-mood='relieved']) .actor-rig { animation: th-warm .9s ease both; }
+.theater-puppet[data-act='speak'][data-mood='angry'] .actor-rig { animation: th-firm .8s ease both; }
+.theater-puppet[data-act='speak'][data-mood='surprised'] .actor-rig { animation: th-recoil .65s ease both; }
+.theater-puppet[data-act='shout'] .actor-rig { animation: th-emphasis .55s ease 2; }
+.theater-puppet[data-act='hesitate'] .actor-rig { animation: th-hesitate 1.15s ease both; }
+.theater-puppet[data-act='hesitate'] .actor-pupil { animation: th-glance 1.15s ease both; }
+.theater-puppet:is([data-act='slump'], [data-act='sigh'], [data-act='hold_head']) .actor-rig { animation: th-release 1.2s ease both; }
+.theater-puppet:is([data-act='shake_head'], [data-act='turn_away'], [data-act='wave_off']) .actor-rig { animation: th-recoil .65s ease 2; }
+.theater-puppet:is([data-act='nod'], [data-act='smile']) .actor-rig { animation: th-nod .7s ease 1; }
+.theater-puppet:is([data-act='enter'], [data-act='exit'], [data-act='step_forward'], [data-act='step_back']) .actor-rig { animation: th-step .36s ease-in-out 3; }
+.theater-puppet[data-act='stomp'] .actor-rig { animation: th-step .38s cubic-bezier(.3, .2, .8, .6) 2; }
+.theater-puppet[data-act='cry'] .actor-rig { animation: th-release 1s ease-in-out infinite alternate; }
+.theater-puppet[data-act='freeze'] .actor-rig, .theater-puppet[data-act='freeze'] .actor-eye { animation: none; }
+.actor-arm { transform-box: view-box; }
+.theater-puppet:is([data-act='speak'], [data-act='point'], [data-act='wave_off'], [data-act='shout']) .actor-arm { animation: th-arm 1.05s ease both; }
+.theater-puppet[data-act='point'] .actor-rig { animation: th-listen .6s both; }
+.theater-puppet[data-act='cross_arms'] .actor-rig { transform: rotate(calc(var(--facing, 1) * -4deg)); animation: none; }
+@keyframes th-breathe { 50% { transform: translateY(-.5%) scaleY(1.009); } }
+@keyframes th-blink { 0%, 90%, 96%, 100% { transform: scaleY(var(--eye-height, 1)); } 93% { transform: scaleY(.10); } }
+@keyframes th-mouth { 0%, 100% { opacity: 0; transform: scaleY(.32); } 46%, 68% { opacity: 1; transform: scaleY(.92); } }
+@keyframes th-lips { 46%, 68% { opacity: .12; } }
+@keyframes th-speech { 40% { transform: rotate(calc(var(--facing, 1) * 3deg)) translateY(-.8%); } }
+@keyframes th-warm { 42% { transform: translateY(-1.9%) rotate(calc(var(--facing, 1) * 2deg)); } }
+@keyframes th-firm { 30%, 69% { transform: rotate(calc(var(--facing, 1) * 5deg)); } }
+@keyframes th-emphasis { 42% { transform: rotate(calc(var(--facing, 1) * 7deg)) scale(1.025); } }
+@keyframes th-listen { 100% { transform: rotate(calc(var(--facing, 1) * 4deg)); } }
+@keyframes th-hesitate { 32% { transform: rotate(calc(var(--facing, 1) * -5deg)) scaleY(.97); } 85% { transform: rotate(calc(var(--facing, 1) * 3deg)); } }
+@keyframes th-glance { 32%, 55% { transform: translateX(calc(var(--facing, 1) * -3px)); } }
+@keyframes th-release { 27% { transform: scaleY(1.025); } 100% { transform: rotate(calc(var(--facing, 1) * -3deg)) scaleY(.95); } }
+@keyframes th-recoil { 48% { transform: rotate(calc(var(--facing, 1) * -7deg)); } }
+@keyframes th-nod { 40% { transform: rotate(calc(var(--facing, 1) * 4deg)) scaleY(.97); } }
+@keyframes th-step { 50% { transform: translateY(-3.4%) rotate(calc(var(--facing, 1) * 3deg)); } }
+@keyframes th-arm { 36%, 58% { transform: rotate(-12deg); } }
 
-/* 动作：只动部件，保持姿势到下一拍 */
-[data-act='speak'] [data-part='head'] { animation: th-talk .6s ease-in-out 3; }
-[data-act='speak'] [data-part='armR'] { animation: th-gesture 1.6s ease-in-out 1 forwards; }
-[data-act='shout'] .puppet-lean { transform: rotate(7deg); }
-[data-act='shout'] [data-part='head'] { animation: th-shake-head .28s ease-in-out 5; }
-[data-act='shout'] [data-part='armL'] { transform: rotate(-35deg); }
-[data-act='shout'] [data-part='armR'] { transform: rotate(-60deg); }
-[data-act='point'] [data-part='armR'] { transform: rotate(-95deg); }
-[data-act='point'] .puppet-lean { transform: rotate(4deg); }
-[data-act='cross_arms'] [data-part='armL'] { transform: rotate(-64deg); }
-[data-act='cross_arms'] [data-part='armR'] { transform: rotate(64deg); }
-[data-act='cross_arms'] [data-part='head'] { transform: rotate(-6deg); }
-[data-act='turn_away'] [data-part='head'] { transform: rotate(8deg); }
-[data-act='turn_away'] .puppet-lean { transform: rotate(-3deg); }
-[data-act='step_forward'] [data-part='legL'], [data-act='step_back'] [data-part='legL'],
-[data-act='enter'] [data-part='legL'], [data-act='exit'] [data-part='legL'] { animation: th-walk .45s ease-in-out 2; }
-[data-act='step_forward'] [data-part='legR'], [data-act='step_back'] [data-part='legR'],
-[data-act='enter'] [data-part='legR'], [data-act='exit'] [data-part='legR'] { animation: th-walk .45s ease-in-out 2 reverse; }
-[data-act='step_forward'] .puppet-lean { transform: rotate(5deg); }
-[data-act='step_back'] .puppet-lean { transform: rotate(-5deg); }
-[data-act='stomp'] [data-part='legR'] { animation: th-stomp .7s cubic-bezier(.5, 0, .9, .4) 2; }
-[data-act='stomp'] [data-part='armL'] { transform: rotate(-20deg); }
-[data-act='stomp'] [data-part='armR'] { transform: rotate(20deg); }
-[data-act='slump'] [data-part='head'] { transform: translateY(5px) rotate(16deg); }
-[data-act='slump'] .puppet-lean { transform: translateY(6px) rotate(-2deg); }
-[data-act='slump'] [data-part='armL'] { transform: rotate(4deg); }
-[data-act='slump'] [data-part='armR'] { transform: rotate(-4deg); }
-[data-act='cry'] [data-part='head'] { transform: translateY(3px) rotate(10deg); }
-[data-act='cry'] [data-part='armL'] { transform: rotate(-150deg); }
-[data-act='cry'] [data-part='armR'] { transform: rotate(150deg); }
-[data-act='cry'] .puppet-lean { animation: th-sob .9s ease-in-out infinite; }
-[data-act='shake_head'] [data-part='head'] { animation: th-shake-head .45s ease-in-out 4; }
-[data-act='nod'] [data-part='head'] { animation: th-nod .55s ease-in-out 3; }
-[data-act='sigh'] .puppet-lean { animation: th-sigh 2s ease-in-out 1 forwards; }
-[data-act='sigh'] [data-part='head'] { transform: rotate(9deg); }
-.theater-puppet[data-act='freeze'] .puppet-body, .theater-puppet[data-act='freeze'] .puppet-strings, .theater-puppet[data-act='freeze'] .puppet-control { animation: none; }
-[data-act='freeze'] .puppet-svg { filter: saturate(.45) drop-shadow(0 4px 3px #0004); }
-[data-act='wave_off'] [data-part='armR'] { animation: th-wave .5s ease-in-out 4 alternate; transform: rotate(-90deg); }
-[data-act='wave_off'] [data-part='head'] { transform: rotate(-8deg); }
-[data-act='hold_head'] [data-part='armL'] { transform: rotate(-168deg); }
-[data-act='hold_head'] [data-part='armR'] { transform: rotate(168deg); }
-[data-act='hold_head'] [data-part='head'] { animation: th-shake-head .6s ease-in-out 3; }
-
-@keyframes th-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.4%); } }
-@keyframes th-talk { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-4deg); } 70% { transform: rotate(3deg); } }
-@keyframes th-gesture { 0% { transform: rotate(0); } 35%, 70% { transform: rotate(-45deg); } 100% { transform: rotate(-20deg); } }
-@keyframes th-shake-head { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
-@keyframes th-nod { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(4px) rotate(7deg); } }
-@keyframes th-walk { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(16deg); } }
-@keyframes th-stomp { 0% { transform: rotate(0) translateY(0); } 45% { transform: rotate(-28deg) translateY(-10px); } 70%, 100% { transform: rotate(0) translateY(0); } }
-@keyframes th-sob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(2px); } }
-@keyframes th-sigh { 0% { transform: translateY(0) scaleY(1); } 40% { transform: translateY(-3px) scaleY(1.02); } 100% { transform: translateY(5px) scaleY(.97); } }
-@keyframes th-wave { from { transform: rotate(-120deg); } to { transform: rotate(-70deg); } }
-@keyframes th-tears { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(10px); opacity: 0; } }
-@keyframes th-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
-
-/* 铺满容器（电视屏幕里）：没有外框圆角，字号跟着容器走，字幕压在画面下方 */
 .theater-view[data-fit='fill'] { width: 100%; height: 100%; }
-.theater-view[data-fit='fill'] .theater-stage { container-type: size; width: 100%; height: 100%; aspect-ratio: auto; max-height: none; border-radius: 0; box-shadow: none; }
-.theater-view[data-fit='fill'] .theater-intertitle { padding: 3cqh 4cqw; border-width: 2px; }
-.theater-view[data-fit='fill'] .theater-intertitle strong { font-size: clamp(11px, 7cqw, 26px); }
-.theater-view[data-fit='fill'] .theater-intertitle small { font-size: clamp(8px, 3.6cqw, 13px); }
-/* 电视里地点已经在标题卡上出现过，顶部让给字幕 */
+.theater-view[data-fit='fill'] .theater-stage { width: 100%; height: 100%; max-height: none; border-radius: 0; }
 .theater-view[data-fit='fill'] .theater-sign { display: none; }
-.theater-view[data-fit='fill'] .puppet-name { font-size: clamp(7px, 3cqw, 11px); }
-.theater-view[data-caption='inside'] .theater-caption { position: absolute; z-index: 6; left: 4%; right: 4%; top: 13%; min-height: 0; margin: 0; padding: .5em .8em; border-radius: 6px; background: #1c1714d9; font-size: clamp(9px, 2.6vmin, 16px); }
-.theater-view[data-caption='inside'] .theater-caption-name { font-size: .75em; }
-.theater-view[data-caption='inside'] .theater-caption-line { font-size: 1em; line-height: 1.45; }
-.theater-view[data-caption='inside'] .theater-caption[data-loud='true'] .theater-caption-line { font-size: 1.12em; }
-.theater-view[data-caption='inside'] .theater-caption[data-empty='true'] { display: none; }
-@media (max-width: 520px) { .theater-view:not([data-fit]) .theater-stage { aspect-ratio: 4 / 3.4; } .theater-puppet { width: 22%; } .theater-caption-line { font-size: 15px; } }
-@media (prefers-reduced-motion: reduce) { .theater-view *, .theater-view *::before, .theater-view *::after { animation: none !important; transition: none !important; } }
+.theater-view[data-fit='fill'] .theater-puppet { height: 73%; }
+.theater-view[data-fit='fill'] .theater-bubble { font-size: clamp(9px, 3.25cqw, 17px); }
+@media (max-width: 520px) {
+  .theater-view:not([data-fit]) .theater-stage { aspect-ratio: 1.48; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theater-view *, .theater-view *::before, .theater-view *::after { animation: none !important; transition: none !important; }
+  .theater-stage[data-state='opening'] .theater-curtain { transform: translateX(var(--th-curtain-out)); }
+}

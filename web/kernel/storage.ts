@@ -3,6 +3,7 @@
  * 功能构件应走这里，不要自己拼 localStorage key。
  */
 import { normalizeNickname } from './nickname.ts'
+import { localRecordKey, localRecordsChanged } from './account-records.ts'
 export interface EmotionRecord {
   id: number | string
   date: string
@@ -84,22 +85,20 @@ export interface PersonalReport {
 }
 
 const KEYS = {
-  emotions: 'nuo_emotions',
+  emotions: localRecordKey('nuo_emotions'),
   theme: 'nuo_theme',
   mascot: 'nuo_mascot',
   style: 'nuo_style',
-  sessions: 'nuo_chat_sessions',
-  safetyPlan: 'nuo_safety_plan',
-  comfortLetter: 'nuo_comfort_letter',
-  energyLog: 'nuo_energy_log',
-  nightLog: 'nuo_night_log',
+  sessions: localRecordKey('nuo_chat_sessions'),
+  safetyPlan: localRecordKey('nuo_safety_plan'),
+  comfortLetter: localRecordKey('nuo_comfort_letter'),
+  energyLog: localRecordKey('nuo_energy_log'),
+  nightLog: localRecordKey('nuo_night_log'),
   encourageDate: 'nuo_encourage_date',
-  onboardingDone: 'nuo_onboarding_done',
-  ageGroup: 'nuo_user_age_group',
-  personality: 'nuo_personality',
-  personalReport: 'nuo_personal_report',
+  personality: localRecordKey('nuo_personality'),
+  personalReport: localRecordKey('nuo_personal_report'),
   region: 'nuo_region',
-  nicknames: 'nuo_account_nicknames',
+  nicknames: localRecordKey('nuo_account_nicknames'),
   accounts: 'nuo_accounts',
   session: 'nuo_session',
   vaults: 'nuo_user_vaults'
@@ -203,19 +202,12 @@ export interface NuoStorage {
   energyLog: { list(): EnergyLogItem[]; append(item: EnergyLogItem): void }
   nightLog: { list(): NightLogItem[]; append(item: NightLogItem): void }
   encourageDate: { get(): string | null; set(date: string): void }
-  onboarding: {
-    done(): boolean
-    markDone(): void
-    ageGroup(): string | null
-    setAgeGroup(age: string): void
-  }
   region: { get(): string | null; set(region: string): void }
   nickname: { get(): string | null; set(nickname: string): boolean }
   personalReport: {
     get(): PersonalReport
     saveAnswers(input: ProfileAnswers, mode: 'first' | 'edit', changeNote?: string): void
     saveCurrent(input: ProfileAnswers, changeNote: string): void
-    isDone(): boolean
   }
   accounts: {
     list(): AccountRecord[]
@@ -241,10 +233,11 @@ export function createStorage(): NuoStorage {
       },
       saveAll(records) {
         writeJson(KEYS.emotions, records)
+        localRecordsChanged('diaries')
       },
       append(record) {
         const next = [record, ...this.list()]
-        writeJson(KEYS.emotions, next)
+        this.saveAll(next)
         return next
       }
     },
@@ -268,6 +261,7 @@ export function createStorage(): NuoStorage {
       },
       save(store) {
         writeJson(KEYS.sessions, store)
+        localRecordsChanged('chats')
       }
     },
     safetyPlan: {
@@ -297,12 +291,6 @@ export function createStorage(): NuoStorage {
     encourageDate: {
       get: () => readString(KEYS.encourageDate),
       set: (date) => writeString(KEYS.encourageDate, date)
-    },
-    onboarding: {
-      done: () => readString(KEYS.onboardingDone) === 'true',
-      markDone: () => writeString(KEYS.onboardingDone, 'true'),
-      ageGroup: () => readString(KEYS.ageGroup),
-      setAgeGroup: (age) => writeString(KEYS.ageGroup, age)
     },
     region: {
       get: () => readString(KEYS.region),
@@ -372,10 +360,6 @@ export function createStorage(): NuoStorage {
           changeNote: clipReport(changeNote).slice(0, 200)
         }
         writeJson(KEYS.personalReport, report)
-      },
-      isDone() {
-        const report = this.get()
-        return report.done && report.baseline != null
       }
     },
     accounts: {

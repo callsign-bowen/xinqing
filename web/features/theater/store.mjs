@@ -1,7 +1,7 @@
 /**
  * 演绎记录（纯函数）。保存在本机 localStorage 的 nuo_theater 里，不上传、不同步。
  *
- * 结构：{ version: 1, sessions: { [chatSessionId]: { updatedAt, episodes: Episode[] } } }
+ * 新记录按聊天的稳定 conversationId 保存，source 标识生成时的聊天内容。
  * Episode：{ id, round, createdAt, script }，round 是生成时这段对话里用户说到第几句。
  */
 
@@ -57,18 +57,21 @@ function sameScript(a, b) {
  * 新增一轮演绎。和上一轮完全相同（这轮对话没带来新情节）时不新增。
  * 返回新的 store 和是否真的加上了；原 store 不被修改。
  */
-export function addEpisode(store, sessionId, script, { now = Date.now(), round = 0 } = {}) {
+export function addEpisode(store, sessionId, script, { now = Date.now(), round = 0, source } = {}) {
   if (!sessionId || !isPlayableScript(script)) return { store, added: false }
-  const previous = latestScript(store, sessionId)
-  if (previous && sameScript(previous, script)) return { store, added: false }
-  const episodes = [...episodesOf(store, sessionId), { id: `ep-${now}-${round}`, round, createdAt: now, script }].slice(-MAX_EPISODES)
+  const saved = episodesOf(store, sessionId)
+  const previous = saved.at(-1)
+  const unchanged = previous && sameScript(previous.script, script)
+  if (unchanged && source === previous.source) return { store, added: false }
+  const episode = { id: unchanged ? previous.id : `ep-${now}-${round}`, round, createdAt: unchanged ? previous.createdAt : now, script, source }
+  const episodes = [...(unchanged ? saved.slice(0, -1) : saved), episode].slice(-MAX_EPISODES)
   const sessions = { ...store.sessions, [sessionId]: { updatedAt: now, episodes } }
   const ids = Object.keys(sessions)
   if (ids.length > MAX_SESSIONS) {
     ids.sort((a, b) => sessions[a].updatedAt - sessions[b].updatedAt)
     for (const id of ids.slice(0, ids.length - MAX_SESSIONS)) delete sessions[id]
   }
-  return { store: { version: 1, sessions }, added: true }
+  return { store: { version: 1, sessions }, added: !unchanged }
 }
 
 export function removeTheaterSession(store, sessionId) {
@@ -88,4 +91,14 @@ export function theaterHistory(messages) {
 
 export function userRound(messages) {
   return theaterHistory(messages).filter(item => item.role === 'user').length
+}
+
+/** Cache identity for the exact transcript sent to the theater endpoint. */
+export function theaterSource(history) {
+  const serialized = JSON.stringify(history)
+  let hash = 2166136261
+  for (let i = 0; i < serialized.length; i++) {
+    hash = Math.imul(hash ^ serialized.charCodeAt(i), 16777619)
+  }
+  return `${serialized.length}-${(hash >>> 0).toString(36)}`
 }

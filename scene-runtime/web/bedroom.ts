@@ -6,6 +6,7 @@ import { createBedroomMemories } from './bedroomMemories';
 import { createMemoryProps } from './bedroomProps';
 import { createBedroomPlant } from './bedroomPlant';
 import './bedroom.css';
+import './sceneDogChat.css';
 import { createCompanionChat } from './bedroomCompanionChat';
 import { roomStorageSuffix } from './bedroomIdentity';
 import { createBedroomBoard } from './bedroomBoard';

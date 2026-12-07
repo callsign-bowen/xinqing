@@ -14,3 +14,27 @@
 .account-nickname-actions button { min-height: 44px; min-width: 72px; padding: 8px 18px; border: 1px solid var(--line); border-radius: 22px; background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
 .account-nickname-actions button[type=submit] { border-color: var(--primary); color: var(--bg); background: var(--primary); }
 .account-panel button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.account-identity-actions { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
+.account-panel .account-register-action { padding: 4px 12px; border: 1px solid var(--line); border-radius: 22px; }
+.account-register-action[hidden], .account-password-confirm[hidden] { display: none; }
+.account-panel .account-legacy-action { align-self: center; }
+.account-legacy-action[hidden] { display: none; }
+.account-credentials { border-top: 1px solid var(--line); margin-top: 6px; }
+.account-password-confirm { display: grid; gap: 8px; }
+.account-credentials [aria-invalid="true"] { border-color: var(--primary); }
+.account-credentials p, .account-sync-message { line-height: 1.6; }
+.account-credentials-message, .account-sync-message { color: var(--text); font-size: 13px; }
+.account-credentials-message { margin: 0; }
+.account-sync-message { min-height: 0; margin-top: 8px; }
+.account-credentials-message:empty, .account-sync-message:empty { display: none; }
+.account-panel button:disabled { opacity: .56; cursor: default; }
+#profile-logout-button[hidden] { display: none; }
+.account-entry-gated :is(.app, .bottom-nav) { display: none; }
+.account-modal[data-entry='true'] { background: var(--bg); }
+.account-modal[data-entry='true'] .account-panel { max-height: calc(100dvh - 40px); padding-inline: 12px; }
+.account-modal[data-entry='true'] :is(.account-close, .account-avatar-area, .account-nickname-section, .account-info-main, #account-credentials-cancel, .account-action[hidden]) { display: none; }
+.account-modal[data-entry='true'] .account-info-list { display: flex; flex-direction: column; }
+.account-modal[data-entry='true'] .account-info-row { order: 1; justify-content: center; border: 0; }
+.account-modal[data-entry='true'] .account-credentials { border: 0; }
+.account-modal[data-entry='true'] .account-nickname-actions button[type='submit'] { width: 100%; }
+.account-modal[data-entry='true'] .account-identity-actions .account-action { padding-inline: 10px; border: 0; color: var(--text); }

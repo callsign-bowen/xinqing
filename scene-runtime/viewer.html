@@ -1,3 +1,45 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>心晴 3D 场景窗口</title><style>
 *{box-sizing:border-box}html,body,#scene{margin:0;width:100%;height:100%;overflow:hidden;background:#e5e9e4}#scene{position:relative;touch-action:none;outline-offset:-3px}.ambient-scene-frame,.ambient-embedded{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}.ambient-embedded .ocean-surface{width:100%;height:100%}.ocean-controls,.ocean-hint{display:none!important}
-</style></head><body><main id="scene" role="region" aria-label="可拖动环视的三维场景"></main><script type="module" src="./viewer.ts"></script></body></html>
+.lunar-workbench-back{position:absolute;z-index:4;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));min-height:38px;padding:0 13px;border:1px solid #6f5e4838;border-radius:13px;background:#ffffffc7;color:#292622;backdrop-filter:blur(9px);font:13px system-ui,sans-serif;cursor:pointer}.lunar-workbench-back:focus-visible{outline:2px solid #292622;outline-offset:2px}
+.lunar-prop-entry{position:absolute;z-index:1;min-width:44px;min-height:44px;transform:translate(-50%,-100%);padding:0;border:0;background:none;color:#fff;font:13px system-ui,sans-serif;white-space:nowrap;cursor:pointer}.lunar-prop-entry span{padding:3px 8px;border-radius:9px;background:#171923bd}.lunar-prop-entry:focus-visible{outline:2px solid #fff;border-radius:10px}
+.lunar-explore{position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));max-width:calc(100% - 24px);color:#f5f9ff;font:13px system-ui,sans-serif;text-align:right;pointer-events:none}
+.lunar-explore-embedded{top:24%}
+.lunar-explore button{border-radius:12px;background:#121b2de8;color:inherit}
+.lunar-explore button{min-height:44px;padding:0 14px;border:1px solid #b7d9ef75;font:inherit;cursor:pointer;pointer-events:auto}
+.lunar-explore button:not([hidden])+button{margin-inline-start:5px}
+.lunar-explore button:focus-visible{outline:2px solid #bfeaff;outline-offset:2px}
+.lunar-exploration-embedded{--lunar-exploration-bottom:88px;--lunar-exploration-hint-top:62px}
+.lunar-exploration-menu{top:auto;right:var(--lunar-exploration-right,max(12px,env(safe-area-inset-right)));bottom:var(--lunar-exploration-bottom,max(12px,env(safe-area-inset-bottom)))}
+.lunar-explore-actions:not([hidden]){display:flex;justify-content:flex-end;gap:6px;margin-bottom:6px}
+.lunar-explore-actions button:not([hidden])+button{margin-inline-start:0}
+.lunar-explore-actions .lunar-footprint-trigger{position:static;inset:auto;padding:0 14px;font:inherit}
+.lunar-exploration-menu .lunar-exploration-chevron{position:relative;isolation:isolate;display:inline-grid;place-items:center;width:44px;height:32px;min-height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:#332e26}
+.lunar-exploration-chevron::before{content:'';position:absolute;z-index:-1;inset:5px 6px;border-radius:8px;background:rgb(255 255 255 / .75)}
+.lunar-exploration-chevron::after{content:'';border-inline:5px solid transparent;border-bottom:6px solid currentColor}
+.lunar-exploration-chevron[aria-expanded=true]::after{transform:rotate(180deg)}
+.lunar-exploration-hint{position:absolute;z-index:2;top:var(--lunar-exploration-hint-top,max(12px,env(safe-area-inset-top)));left:var(--lunar-exploration-hint-left,12px);max-width:calc(100% - 24px);color:#fff;font:12px/1.4 system-ui,sans-serif;text-shadow:0 1px 3px #000,0 1px 8px #000;pointer-events:none}
+.lunar-base-door{position:absolute;z-index:2;transform:translate(-50%,-50%);width:44px;height:44px;padding:0;border:0;border-radius:8px;background:transparent;cursor:pointer}
+.lunar-base-door:focus-visible{outline:2px solid #bfeaff;outline-offset:2px}
+.lunar-base-status{position:absolute;z-index:5;left:50%;top:28%;max-width:90%;transform:translateX(-50%);padding:9px 14px;border-radius:12px;background:#101b2ef2;color:#fff;font:14px system-ui,sans-serif;text-align:center;pointer-events:none}
+.lunar-room-notice{top:auto;bottom:max(16%,env(safe-area-inset-bottom));border:1px solid #86c4e480;white-space:nowrap}
+.lunar-base-shade{position:absolute;z-index:8;inset:0;background:#060b15;opacity:0;pointer-events:none}
+.lunar-overview:not([hidden]){display:flex;flex-direction:row-reverse;align-items:flex-start;gap:6px}
+.lunar-overview button{min-width:44px;padding:0 10px;white-space:nowrap}
+.lunar-overview-row:not([hidden]){display:flex;justify-content:flex-end;gap:5px}
+.lunar-overview-row button:not([hidden])+button{margin-inline-start:0}
+.lunar-overview-toggle{display:grid;place-items:center}
+.lunar-overview-toggle::after{content:'';border:5px solid transparent;border-top:6px solid currentColor;border-bottom:0}
+.lunar-overview-toggle[aria-expanded=true]::after{transform:rotate(180deg)}
+.lunar-map-landmark{position:absolute;z-index:1;transform:translate(-50%,-100%);padding:4px 8px;border:1px solid #9ac7e190;border-radius:9px;background:#111c2dee;color:#eaf7ff;white-space:nowrap;font:12px system-ui,sans-serif;pointer-events:none}
+</style>
+<script>
+  const scene = new URLSearchParams(location.search).get('scene');
+  if (!['forest', 'ocean', 'window'].includes(scene) && !matchMedia('(pointer: coarse), (max-width: 768px)').matches) {
+    const camp = document.createElement('link');
+    camp.rel = 'preload';
+    camp.as = 'fetch';
+    camp.crossOrigin = 'anonymous';
+    camp.href = '/models/lunar-camp-web.glb';
+    document.head.append(camp);
+  }
+</script></head><body><main id="scene" role="region" aria-label="可拖动环视的三维场景"></main><script type="module" src="./viewer.ts"></script></body></html>

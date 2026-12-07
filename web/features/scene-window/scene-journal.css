@@ -1,0 +1,65 @@
+.diary-modal[data-scene-diary="ocean"],
+:root:has(.diary-modal[data-scene-diary="ocean"]) .diary-motion-layer {
+  --scene-paper: linear-gradient(142deg, #c8e8e9 0, #fcf9f0 28%, #fdfbf3 75%, #d4ebea 100%);
+  --scene-cover: linear-gradient(125deg, #a8cfd3, #e8fafa 32%, #b7d6d7 63%, #86b8c0);
+  --scene-edge: #68a1ac;
+  --scene-ink: #315f68;
+  --scene-shadow: #315b6940;
+  --scene-corner: 14px 24px 24px 14px;
+}
+
+.diary-modal[data-scene-diary="forest"],
+:root:has(.diary-modal[data-scene-diary="forest"]) .diary-motion-layer {
+  --scene-paper: linear-gradient(105deg, #b47f411f, #fbeed24a 26%, #a46a3224), url('../../assets/diary/lokta-paper-v1.png') center/590px;
+  --scene-cover: repeating-linear-gradient(90deg, #efd1a32a 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(0deg, #4f37282a 0 1px, transparent 1px 4px), #8d6c45;
+  --scene-edge: #987348;
+  --scene-ink: #65492f;
+  --scene-shadow: #5b392d3d;
+  --scene-corner: 5px 12px 12px 5px;
+}
+
+.diary-modal[data-scene-diary][data-book-state="open"] .history-panel {
+  border-color: var(--scene-edge);
+  border-radius: var(--scene-corner);
+  background: var(--scene-paper);
+  box-shadow: 1px 1px #fffbec, 4px 4px var(--scene-edge), 7px 7px #fff7, 0 16px 35px var(--scene-shadow);
+}
+
+.diary-modal[data-scene-diary][data-book-state="open"] .history-panel::before {
+  border-color: var(--scene-edge);
+  border-radius: var(--scene-corner);
+  background: var(--scene-cover);
+}
+
+.diary-modal[data-scene-diary="forest"][data-book-state="open"] .history-panel::before {
+  outline: 1px dashed #ead1a9;
+  outline-offset: -4px;
+}
+
+.diary-modal[data-scene-diary="forest"][data-book-state="open"] .history-panel::after {
+  inset: auto 32px -12px auto;
+  width: 14px;
+  height: 32px;
+  background: linear-gradient(90deg, #793b28, #a95f47, #874330);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+}
+
+.diary-modal[data-scene-diary][data-book-state="open"] .diary-spread,
+:root:has(.diary-modal[data-scene-diary]) .diary-motion-layer .diary-spread,
+:root:has(.diary-modal[data-scene-diary]) .diary-motion-layer .diary-leaf-face {
+  background: var(--scene-paper);
+  border-radius: var(--scene-corner);
+  box-shadow: inset 6px 0 12px var(--scene-shadow), inset -2px 0 3px #fff9;
+}
+
+.diary-modal[data-scene-diary="ocean"] .diary-spread::before,
+:root:has(.diary-modal[data-scene-diary="ocean"]) .diary-motion-layer .diary-spread::before {
+  background: repeating-radial-gradient(ellipse at 110% -11%, #68b6c24a 0 1px, transparent 3px 14px);
+  mask-image: linear-gradient(150deg, transparent 60%, #000);
+  opacity: .35;
+}
+
+.diary-modal[data-scene-diary] :is(.history-close, .diary-paragraph, .diary-inline-editor, .diary-turn > button, .journal-text) {
+  color: var(--scene-ink);
+}

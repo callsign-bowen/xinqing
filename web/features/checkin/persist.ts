@@ -13,7 +13,10 @@ import { createDiaryFlow } from './diaryFlow'
 import { applyDiaryEdits, draftForEntry } from './diaryEdits.mjs'
 import { MAX_PHOTOS, imagesFrom, isFutureDay, monthCells, normalizeRecord, partsFromDay, todayKey } from './records.mjs'
 
-const STORAGE_KEY = 'nuo_emotions'
+import { accountScope, localRecordKey, localRecordsChanged, onLocalRecordsApplied } from '../../kernel/account-records.ts'
+import { fingerprint } from '../../kernel/account-record-sync.ts'
+
+const STORAGE_KEY = localRecordKey('nuo_emotions')
 const MOODS = ['平静', '焦虑', '开心', '疲惫']
 const DEMO_TEXTS = [
   '今天和朋友一起去了公园散步，阳光很好。',
@@ -66,9 +69,11 @@ export const checkinPersistFeature = {
     historyModal.classList.add('diary-modal')
     followDiaryViewport(historyModal)
     const journalExit = historyModal.querySelector('.history-close')
-    if (journalExit) { journalExit.textContent = '×'; journalExit.setAttribute('aria-label', '关闭日记本，返回首页'); journalExit.title = '关闭日记本' }
+    if (journalExit) { journalExit.textContent = '×'; journalExit.setAttribute('aria-label', '关闭日记本'); journalExit.title = '关闭日记本' }
     let records = loadRecords()
     let homeImages = []
+    let homeMoodChosen = false
+    let homePhotoLoading = false
     let photoRequest = null
     let writerShown = false
     const diaryWeather = createDiaryWeather()
@@ -77,7 +82,7 @@ export const checkinPersistFeature = {
     let editDraft = null
     const dayDrafts = new Map()
     const editDrafts = new Map()
-    const draftStore = createDiaryDraftStore()
+    const draftStore = createDiaryDraftStore({ scope: accountScope })
     const draftsReady = draftStore.ready.then(rows => {
       for (const row of rows) {
         if (row.key.startsWith('day:')) dayDrafts.set(row.day, row)
@@ -226,7 +231,9 @@ export const checkinPersistFeature = {
       } catch { /* 没有记录时保持空白 */ }
       const demo = new Set(DEMO_TEXTS)
       if (saved.length === demo.size && saved.every((row) => demo.has(row && row.text))) saved = []
-      const next = saved.map((row) => normalizeRecord(row)).filter(Boolean)
+      const next = saved.map((row, index) => normalizeRecord(row && row.id == null
+        ? { ...row, id: `legacy-${fingerprint(row)}-${index}` }
+        : row)).filter(Boolean)
       const raw = JSON.stringify(next)
       if (raw !== JSON.stringify(saved)) {
         try { localStorage.setItem(STORAGE_KEY, raw) } catch { /* 空间不够时先用内存里的记录 */ }
@@ -248,6 +255,7 @@ export const checkinPersistFeature = {
       }
       records = next
       ctx.events.emit('emotion.saved', { id: Date.now() })
+      localRecordsChanged('diaries')
       return true
     }
 
@@ -537,11 +545,24 @@ export const checkinPersistFeature = {
       historyTitle.textContent = '日记本'
       historyTitle.setAttribute('aria-label', (partsFromDay(screen.day)?.date || '') + '的日记本')
       const draftDays = [...dayDrafts].filter(([, draft]) => draft.text.trim() || draft.images.length || draft.moodChosen).map(([day]) => day)
-      const view = renderDiaryBook(historyList, screen.day, visibleRecords(), todayKey(), draftDays, {
-        weatherControl: diaryWeather.mount(screen.day), stickerFor
+      const shownRecords = visibleRecords()
+      const entries = shownRecords.filter(record => record.day === screen.day).sort((a,b)=>Number(a.id)-Number(b.id))
+      const entriesByKey = new Map(entries.map(entry => [String(entry.id), entry]))
+      const entryWeather = key => {
+        if (key === 'draft') return undefined
+        const entry = key ? entriesByKey.get(key) : entries[0]
+        return entry ? entry.weather ?? null : undefined
+      }
+      const weather = diaryWeather.mount(screen.day, entryWeather())
+      const view = renderDiaryBook(historyList, screen.day, shownRecords, todayKey(), draftDays, {
+        weatherControl: weather.root, stickerFor,
+        onEncourage: historyModal.hasAttribute('data-lunar-diary') ? trigger => ctx.events.emit('encourage.open', { trigger }) : undefined,
       })
-      const entries = visibleRecords().filter(record => record.day === screen.day).sort((a,b)=>Number(a.id)-Number(b.id))
-      dayFlow = createDiaryFlow(view.viewport, [...entries.map(record => ({key:String(record.id),text:record.text,images:record.images})), {key:'draft',text:addDraft.text,images:addDraft.images}], {
+      const moments = entries.map(record => ({
+        key: String(record.id), text: record.text, images: record.images,
+        checkinMood: record.source === 'home' ? record.emotion : undefined
+      }))
+      dayFlow = createDiaryFlow(view.viewport, [...moments, {key:'draft',text:addDraft.text,images:addDraft.images}], {
         day:screen.day, leading:view.stickers, initialPage:screen.sheet || 0,
         onText(key, text) {
           if (key === 'draft') {
@@ -562,12 +583,13 @@ export const checkinPersistFeature = {
           renderScreen()
         },
         onPhotoOpen:openLightbox,
-        onPage(page,total) {
+        onPage(page,total,entryKey) {
           screen.sheet = page
           view.previous.disabled = page === 0 && !view.navigation.previous
           view.next.disabled = page === total - 1 && !view.navigation.next
           view.count.textContent = `${page+1} / ${total}`
           view.count.setAttribute('aria-label',`当天第 ${page+1} 页，共 ${total} 页`)
+          weather.selectEntry(entryWeather(entryKey))
         },
         onLimit() { toast('这一段最多五万字，可以先保存后再接着写') }
       })
@@ -588,7 +610,7 @@ export const checkinPersistFeature = {
       const hasNew = addDraft.text.trim() || addDraft.images.length || addDraft.moodChosen
       if (!changes.length && !hasNew) return
       let next = applyDiaryEdits(records,screen.day,changes)
-      if (hasNew) next = [makeRecord(screen.day,addDraft,Date.now()),...next]
+      if (hasNew) next = [makeRecord(screen.day,addDraft,Date.now(),'diary'),...next]
       if (next.filter(record=>record.day===screen.day).reduce((count,record)=>count+record.images.length,0)>MAX_PHOTOS) { toast('一天最多五张照片'); return }
       if (!writeRecords(next)) return
       const cleared = changes.map(draft=>editDraftKey(draft.id))
@@ -623,7 +645,11 @@ export const checkinPersistFeature = {
       back.className = 'journal-back'
       back.dataset.act = 'back-day'
       back.textContent = '返回这一天'
-      historyList.appendChild(back)
+      const original = records.find(record => String(record.id) === String(editDraft?.id))
+      const toolbar = document.createElement('div')
+      toolbar.className = 'diary-edit-top'
+      toolbar.append(back, diaryWeather.mount(screen.day, original?.weather ?? null).root)
+      historyList.append(toolbar)
       const status = document.createElement('p'); status.className = 'diary-draft-status'; status.setAttribute('role','status'); status.textContent = draftNotices.get(currentDraftKey()) || (editDrafts.has(String(editDraft?.id)) ? '草稿已保留' : ''); historyList.append(status)
       if (editDraft) appendComposer(historyList, editDraft, 'edit', '保存')
     }
@@ -638,6 +664,15 @@ export const checkinPersistFeature = {
       else if (screen.mode === 'cover') { historyTitle.textContent = '日记本'; historyTitle.removeAttribute('aria-label'); renderDiaryCover(historyList) }
       else renderMonth()
     }
+
+    onLocalRecordsApplied('diaries', () => {
+      records = loadRecords()
+      if (historyModal.classList.contains('history-modal-visible')) {
+        keepCurrentDraft()
+        renderScreen()
+      }
+      ctx.events.emit('emotion.saved', { id: Date.now() })
+    })
 
     async function openJournal(event) {
       event.preventDefault()
@@ -657,7 +692,7 @@ export const checkinPersistFeature = {
       return { mode: 'cover', year: now.getFullYear(), month: now.getMonth(), day: todayKey(now) }
     }
 
-    function makeRecord(day, draft, id) {
+    function makeRecord(day, draft, id, source, original) {
       const parts = partsFromDay(day)
       if (!parts) return null
       const text = draft.text.trim()
@@ -669,6 +704,8 @@ export const checkinPersistFeature = {
         date: parts.date,
         weekday: parts.weekday,
         emotion: draft.emotion || '未选择',
+        source,
+        weather: original ? original.weather : diaryWeather.snapshot(day),
         mascotId: draft.mascotId,
         moodPosition: draft.moodPosition,
         text,
@@ -677,40 +714,48 @@ export const checkinPersistFeature = {
     }
 
     function saveHome() {
-      if (homeImages.length > photoRoom(todayKey())) {
+      if (homePhotoLoading) {
+        toast('图片正在添加，请稍等一下')
+        return
+      }
+      const day = todayKey()
+      if (homeImages.length > photoRoom(day)) {
         toast('一天最多五张照片')
-        return false
+        return
       }
-      const record = makeRecord(todayKey(), { text: emotionNote.value, images: homeImages, ...moodSnapshot() }, Date.now())
+      const record = makeRecord(day, {
+        text: emotionNote.value, images: homeImages, moodChosen: homeMoodChosen, ...moodSnapshot()
+      }, Date.now(), 'home')
       if (!record || record.error) {
-        toast(record?.error || '写几句话，或加一张照片')
-        return false
+        toast('先选个心情、写几句话，或添加一张照片')
+        return
       }
-      if (!writeRecords([record, ...records])) return false
+      if (!writeRecords([record, ...records])) return
       emotionNote.value = ''
       homeImages = []
+      homeMoodChosen = false
       renderHomePreview()
       toast('已记下这一刻')
-      return true
     }
 
     photoButton.addEventListener('click', (event) => {
       event.preventDefault()
-      event.stopImmediatePropagation()
+      if (homePhotoLoading) {
+        toast('图片正在添加，请稍等一下')
+        return
+      }
       if (homeImages.length >= roomFor('home')) {
         toast('一天最多五张照片')
         return
       }
       choosePhoto('home')
-    }, { capture: true })
+    })
 
-    mainRecordButton.addEventListener('click', async (event) => {
-      event.preventDefault()
-      event.stopImmediatePropagation()
-      // A blank home note can still open the cover; filled notes keep the existing save behavior.
-      if ((emotionNote.value.trim() || homeImages.length) && !saveHome()) return
-      await openJournal(event)
-    }, { capture: true })
+    document.querySelector('.emotion-tabs')?.addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest('.emotion-tab')) homeMoodChosen = true
+    })
+
+    mainRecordButton.addEventListener('click', saveHome)
 
     if (historyEntry) historyEntry.addEventListener('click', openJournal, { capture: true })
 
@@ -736,6 +781,7 @@ export const checkinPersistFeature = {
         toast('一天最多五张照片')
         return
       }
+      if (target === 'home') homePhotoLoading = true
       try {
         const data = await compressPhoto(file)
         if (bucket.length >= room()) {
@@ -755,6 +801,8 @@ export const checkinPersistFeature = {
         }
       } catch {
         toast('这张照片没能加上，请换一张')
+      } finally {
+        if (target === 'home') homePhotoLoading = false
       }
     })
 
@@ -784,6 +832,7 @@ export const checkinPersistFeature = {
       if (act === 'diary-close-book') {
         keepCurrentDraft()
         syncDraftFromDom(addDraft); dayDrafts.set(screen.day, addDraft)
+        if (historyModal.hasAttribute('data-lunar-diary')) { journalExit.click(); return }
         void bookTransition(() => closeDiary(historyList, () => { screen.mode = 'cover'; renderScreen() }), '[data-act="diary-open-book"]')
         return
       }
@@ -887,7 +936,8 @@ export const checkinPersistFeature = {
           toast('一天最多五张照片')
           return
         }
-        const record = makeRecord(screen.day, draft, act === 'save-edit' ? editDraft.id : Date.now())
+        const original = act === 'save-edit' ? records.find(item => String(item.id) === String(exceptId)) : null
+        const record = makeRecord(screen.day, draft, act === 'save-edit' ? editDraft.id : Date.now(), act === 'save-day' ? 'diary' : original?.source, original)
         if (!record || record.error) {
           toast(record?.error || '写几句话，或加一张照片')
           return

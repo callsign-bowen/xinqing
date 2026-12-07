@@ -1,3 +1,4 @@
+import { createSceneCanvas } from './sceneCanvas';
 /**
  * 宇航员的表情：在 Blender 做好的脸部贴片（Astronaut_Face，绑在头骨上）上，用画布实时画五官。
  * 画风照着原模型：大大的黑眼睛 + 白色高光、毛笔一样的细眉毛、小嘴、粉色腮红。
@@ -14,8 +15,6 @@ export interface FaceActivity {
   elapsed: number;
   /** 聊天状态 */
   mood: 'idle' | 'listen' | 'think' | 'talk';
-  /** 空中被戳正在转圈 */
-  spinning: boolean;
 }
 
 export interface AstronautFace {
@@ -74,13 +73,16 @@ export const EXPRESSIONS: Record<string, Expression> = {
 
 /** 动作 → 表情 */
 function pick(activity: FaceActivity): string {
-  const { clip, elapsed, mood, spinning } = activity;
-  if (spinning || clip === 'Poke_Spin') return 'dizzy';
+  const { clip, elapsed, mood } = activity;
   switch (clip) {
     case 'Poke_Head': return elapsed < 2.0 ? 'surprised' : 'calm';
     case 'Poke_Body': return 'laugh';
     case 'Poke_HighFive': return 'excited';
     case 'Poke_Pout': return elapsed < 3.7 ? 'pout' : 'happy';
+    case 'Poke_Nod':
+    case 'Poke_FloatNod': return elapsed < .22 ? 'listen' : 'calm';
+    case 'Poke_WaveLow':
+    case 'Poke_FloatWaveLow': return 'happy';
     case 'Wave': return 'happy';
     case 'Idle_LookEarth': return elapsed > .5 && elapsed < 3.4 ? 'wow' : 'happy';
     case 'Idle_CheckWrist': return elapsed > .5 && elapsed < 3 ? 'lookDown' : 'calm';
@@ -114,8 +116,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 export function createAstronautFace(root: THREE.Object3D, maxAnisotropy = 4): AstronautFace | undefined {
   const mesh = root.getObjectByName('Astronaut_Face') as THREE.Mesh | undefined;
   if (!mesh || !(mesh instanceof THREE.Mesh)) return undefined;
-  const canvas = document.createElement('canvas');
-  canvas.width = W * SS; canvas.height = H * SS;
+  const canvas = createSceneCanvas(W * SS, H * SS);
   const ctx = canvas.getContext('2d')!;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

@@ -3,6 +3,8 @@
  */
 import { escapeHtml } from './puppet'
 import { createTheaterStage, emptyNotice, type StageState, type TheaterEpisode } from './stage'
+import { createTheaterReflection } from './reflection'
+import type { NuoApi } from '../../kernel/api'
 
 export type { TheaterBeat, TheaterScript, TheaterEpisode } from './stage'
 
@@ -13,7 +15,7 @@ export interface PlayerHandle {
   isOpen(): boolean
 }
 
-export function createPlayer(options: { onDeleteAll(): void; onClose?(): void }): PlayerHandle {
+export function createPlayer(options: { onDeleteAll(): void; onClose?(): void; alternatives: NuoApi['theater']['alternatives'] }): PlayerHandle {
   const modal = document.createElement('div')
   modal.className = 'theater-modal'
   modal.hidden = true
@@ -44,13 +46,16 @@ export function createPlayer(options: { onDeleteAll(): void; onClose?(): void })
   const unknown = $('.theater-unknown')
   const statusEl = $('.theater-status')
 
-  const stage = createTheaterStage({ caption: 'below', onChange: render })
+  const stage = createTheaterStage({ onChange: render })
+  const reflection = createTheaterReflection(stage, options.alternatives)
   $('.theater-stage-slot').replaceWith(stage.element)
+  $('.theater-controls').after(reflection.element)
 
   let episodes: TheaterEpisode[] = []
   let lastFocus: Element | null = null
 
   function render(state: StageState) {
+    reflection.sync(state)
     const ended = state.index >= state.total
     playButton.textContent = state.playing ? '❚❚' : '▶'
     playButton.setAttribute('aria-label', state.playing ? '暂停' : ended ? '重新播放' : '播放')
@@ -98,6 +103,7 @@ export function createPlayer(options: { onDeleteAll(): void; onClose?(): void })
   document.addEventListener('keydown', event => {
     if (modal.hidden) return
     if (event.key === 'Escape') { event.preventDefault(); handle.close() }
+    else if (reflection.active() || (event.target instanceof Element && reflection.element.contains(event.target))) return
     else if (event.key === 'ArrowRight') stage.next()
     else if (event.key === 'ArrowLeft') stage.prev()
     else if (event.key === ' ' && (event.target as HTMLElement)?.tagName !== 'BUTTON') { event.preventDefault(); stage.toggle() }
@@ -126,6 +132,7 @@ export function createPlayer(options: { onDeleteAll(): void; onClose?(): void })
       if (grew) statusEl.textContent = status || '新的一版已经排好，点上方切换'
     },
     close() {
+      reflection.reset()
       stage.clear()
       modal.hidden = true
       document.documentElement.classList.remove('theater-locked')

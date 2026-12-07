@@ -9,10 +9,11 @@ import { EventEmitter, once } from 'node:events'
 
 const serviceRoot = fileURLToPath(new URL('../../', import.meta.url))
 
-export async function startIsolatedService({ respond, staticDir = '', sourceRoot = serviceRoot, chatMode = 'natural' } = {}) {
+export async function startIsolatedService({ respond, review, staticDir = '', sourceRoot = serviceRoot, chatMode = 'natural', phoneCode, listenPort = 0, adminPassword = '' } = {}) {
   const tempRoot = await fs.realpath(os.tmpdir())
   const directory = await fs.mkdtemp(path.join(tempRoot, 'xinqing-p0-'))
   const requests = []
+  const reviews = []
   const diagnostics = []
   const diagnosticEvents = new EventEmitter()
   let diagnosticLine = ''
@@ -47,8 +48,12 @@ export async function startIsolatedService({ respond, staticDir = '', sourceRoot
       let raw = ''
       for await (const chunk of req) raw += chunk
       const body = JSON.parse(raw)
-      requests.push(body)
-      const result = await (respond?.(body, requests.length) ?? '这是隔离测试的模拟回复。')
+      const isSafetyReview = body.messages?.[0]?.content?.startsWith('【心晴聊天输出安全审核】')
+      const calls = isSafetyReview ? reviews : requests
+      calls.push(body)
+      const result = isSafetyReview
+        ? await (review?.(body, reviews.length) ?? '{"decision":"allow","labels":[]}')
+        : await (respond?.(body, requests.length) ?? '这是隔离测试的模拟回复。')
       const content = typeof result === 'string' ? result : result.content
       if (body.stream && (!result?.status || result.status === 200)) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' })
@@ -76,18 +81,38 @@ export async function startIsolatedService({ respond, staticDir = '', sourceRoot
     await fs.rm(resolved, { recursive: true, force: true })
   }
   try {
-    for (const file of ['server.mjs', 'db.mjs', 'guidance.mjs', 'chat-context.mjs', 'completion-messages.mjs', 'completion-diagnostics.mjs', 'theater.mjs']) {
-      await fs.copyFile(path.join(sourceRoot, file), path.join(directory, file))
+    const serviceDir = path.join(directory, 'account-service')
+    await fs.mkdir(serviceDir)
+    for (const file of ['server.mjs', 'db.mjs', 'guidance.mjs', 'chat-context.mjs', 'companion.mjs', 'completion-messages.mjs', 'completion-diagnostics.mjs', 'theater.mjs', 'feedback.mjs', 'lunar-footprints.mjs']) {
+      await fs.copyFile(path.join(sourceRoot, file), path.join(serviceDir, file))
     }
-    try { await fs.copyFile(path.join(sourceRoot, 'dialogue-style.mjs'), path.join(directory, 'dialogue-style.mjs')) }
+    for (const file of ['phone-sms.mjs', 'account-records.mjs', 'account-passwords.mjs', 'db-backup.mjs', 'record-shapes.mjs', 'medical-safety.mjs', 'chat-safety.mjs']) {
+      await fs.copyFile(path.join(sourceRoot, file), path.join(serviceDir, file)).catch(error => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    }
+    try { await fs.copyFile(path.join(sourceRoot, 'dialogue-style.mjs'), path.join(serviceDir, 'dialogue-style.mjs')) }
     catch (error) { if (error.code !== 'ENOENT') throw error }
+    const corpusModule = 'daily-companion-corpus.mjs'
+    const hasCorpus = await fs.copyFile(path.join(sourceRoot, corpusModule), path.join(serviceDir, corpusModule)).then(() => true, error => {
+      if (error.code === 'ENOENT') return false
+      throw error
+    })
+    if (hasCorpus) {
+      const corpusDir = path.join('语料库', '日常陪伴')
+      const filename = '暖心话术-v1.json'
+      await fs.mkdir(path.join(directory, corpusDir), { recursive: true })
+      await fs.copyFile(path.join(sourceRoot, '..', corpusDir, filename), path.join(directory, corpusDir, filename))
+    }
     upstream.listen(0, '127.0.0.1')
     await once(upstream, 'listening')
     const env = Object.fromEntries(['SystemRoot', 'WINDIR', 'PATH', 'TEMP', 'TMP'].filter(key => process.env[key]).map(key => [key, process.env[key]]))
-    child = spawn(process.execPath, ['--experimental-sqlite', path.join(directory, 'server.mjs')], {
+    child = spawn(process.execPath, ['--experimental-sqlite', path.join(serviceDir, 'server.mjs')], {
       cwd: directory, windowsHide: true,
-      env: { ...env, PORT: '0', AI_API_KEY: 'isolated-test-placeholder', AI_BASE_URL: `http://127.0.0.1:${upstream.address().port}/v1`,
-        CHAT_MODE: chatMode, STATIC_DIR: staticDir, DB_PATH: path.join(directory, 'test.db'), DATA_PATH: path.join(directory, 'accounts.json') },
+      env: { ...env, PORT: String(listenPort), AI_API_KEY: 'isolated-test-placeholder', AI_BASE_URL: `http://127.0.0.1:${upstream.address().port}/v1`,
+        CHAT_MODE: chatMode, STATIC_DIR: staticDir, DB_PATH: path.join(directory, 'test.db'), DATA_PATH: path.join(directory, 'accounts.json'),
+        DB_BACKUP_DISABLED: '1', ADMIN_PASSWORD: adminPassword,
+        ...(phoneCode ? { NODE_ENV: 'test', BIND_HOST: '127.0.0.1', PHONE_SMS_TEST_CODE: phoneCode } : {}) },
       stdio: ['ignore', 'pipe', 'pipe']
     })
     exited = once(child, 'exit')
@@ -117,6 +142,6 @@ export async function startIsolatedService({ respond, staticDir = '', sourceRoot
         if (match) { clearTimeout(timer); resolve(`http://127.0.0.1:${match[1]}`) }
       })
     })
-    return { origin, requests, diagnostics, diagnosticAt, close, directory }
+    return { origin, requests, reviews, diagnostics, diagnosticAt, close, directory }
   } catch (error) { await close(); throw error }
 }

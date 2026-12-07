@@ -1,12 +1,14 @@
 /**
- * 演绎系统：每轮对话结束后，在后台把这段对话里讲到的人际场景排成一出木偶默剧，存在本机。
- * 不弹出、不打扰；AI 页顶部常驻「演绎」按钮，点开才播放（还没有演绎时显示说明）。
+ * 演绎系统：用户点开演绎后，把本次聊天里讲到的经历排成默剧，剧本保存在本机。
  * 只通过 ctx（事件、chat 服务、api）与外界通信，不 import 其它 features。
  */
 import type { Feature } from '../../kernel/types'
-import { THEATER_KEY, addEpisode, episodesOf, latestScript, readTheater, removeTheaterSession, theaterHistory, userRound, type TheaterStore } from './store.mjs'
+import { localRecordKey } from '../../kernel/account-records.ts'
+import { THEATER_KEY, addEpisode, episodesOf, readTheater, removeTheaterSession, theaterHistory, theaterSource, type TheaterStore } from './store.mjs'
 import { createPlayer, type TheaterEpisode } from './player'
 import './theater.css'
+
+const theaterKey = localRecordKey(THEATER_KEY)
 
 export const theaterFeature: Feature = {
   id: 'theater',
@@ -23,78 +25,130 @@ export const theaterFeature: Feature = {
     actions.append(button)
 
     function load(): TheaterStore {
-      try { return readTheater(localStorage.getItem(THEATER_KEY)) } catch { return readTheater(null) }
+      try { return readTheater(localStorage.getItem(theaterKey)) } catch { return readTheater(null) }
     }
     function save(store: TheaterStore) {
-      try { localStorage.setItem(THEATER_KEY, JSON.stringify(store)) } catch { /* 存不下就跳过这一版，不影响聊天 */ }
+      try { localStorage.setItem(theaterKey, JSON.stringify(store)) } catch { /* 存不下就跳过这一版，不影响聊天 */ }
     }
 
-    /** 每段对话一条后台队列：正在排演时又来一轮，等这次结束再用最新对话重排一次。 */
-    const running = new Set<string>()
-    const dirty = new Set<string>()
+    interface Source { conversationId: string; revision: string }
+    let running: (Source & { controller: AbortController }) | undefined
+    let playerConversationId = ''
+    const notices = new Map<string, { revision: string; text: string; retry: boolean }>()
 
-    const activeId = () => ctx.services.chat?.activeSessionId() || ''
+    function currentSource() {
+      const chat = ctx.services.chat?.practiceContext()
+      const conversationId = chat?.conversationId ? `chat:${chat.conversationId}` : ''
+      const history = theaterHistory(chat?.messages)
+      const round = history.filter(message => message.role === 'user').length
+      return { chat, conversationId, history, round, revision: theaterSource(history) }
+    }
 
-    function statusFor(sessionId: string) {
-      return running.has(sessionId) ? '正在根据最新一轮对话排演…' : ''
+    function sameSource(first: Source | undefined, second: Source) {
+      return first?.conversationId === second.conversationId && first.revision === second.revision
+    }
+
+    function view(source = currentSource()) {
+      const { conversationId, revision, chat, round } = source
+      const saved = episodesOf(load(), conversationId)
+      const notice = notices.get(conversationId)
+      if (!round || chat?.messages.some(message => message.riskLevel === 'high')) return { conversationId, episodes: [], status: '' }
+      if (sameSource(running, source)) return { conversationId, episodes: [], status: '正在根据这段对话排演…' }
+      const episodes = saved.at(-1)?.source === revision ? saved as TheaterEpisode[] : []
+      return { conversationId, episodes, status: notice?.revision === revision ? notice.text : '' }
     }
 
     function refresh() {
-      const id = activeId()
-      const count = episodesOf(load(), id).length
+      const source = currentSource()
+      const { episodes, status } = view(source)
+      const count = episodes.length
       button.textContent = count > 1 ? `演绎 ${count}` : '演绎'
       button.setAttribute('aria-label', count ? `观看这段对话的演绎，共 ${count} 版` : '对话演绎（这段对话还没有演绎）')
-      button.dataset.busy = String(running.has(id))
-      if (player.isOpen()) player.update(episodesOf(load(), id) as TheaterEpisode[], statusFor(id))
-      ctx.events.emit('theater.updated', { sessionId: id })
+      button.dataset.busy = String(sameSource(running, source))
+      if (player.isOpen()) {
+        if (playerConversationId === source.conversationId) player.update(episodes, status)
+        else player.close()
+      }
+      ctx.events.emit('theater.updated', { sessionId: source.chat?.sessionId || '' })
     }
 
-    async function rehearse(sessionId: string) {
-      if (running.has(sessionId)) { dirty.add(sessionId); return }
-      const context = ctx.services.chat?.practiceContext()
-      if (!context || context.sessionId !== sessionId) return
-      const history = theaterHistory(context.messages)
-      if (!history.some(item => item.role === 'user')) return
-      const round = userRound(context.messages)
-      running.add(sessionId)
+    async function rehearse() {
+      const source = currentSource()
+      const { chat, conversationId, history, round, revision } = source
+      if (!chat || !conversationId || !round || sameSource(running, source)) return
+      if (chat.messages.some(message => message.riskLevel === 'high')) return
+      const notice = notices.get(conversationId)
+      if (notice?.revision === revision && !notice.retry) return
+      if (episodesOf(load(), conversationId).at(-1)?.source === revision) return
+      running?.controller.abort()
+      const controller = new AbortController()
+      const request = { conversationId, revision, controller }
+      running = request
+      notices.delete(conversationId)
       refresh()
       try {
-        const { script } = await ctx.api.theater.script(history, latestScript(load(), sessionId))
+        const reasons = chat.companion?.phase === 'known' ? chat.companion.reasons : undefined
+        const { script } = await ctx.api.theater.script(history, controller.signal, reasons)
+        if (running !== request || !sameSource(request, currentSource())) return
         if (script) {
-          const result = addEpisode(load(), sessionId, script, { now: Date.now(), round })
-          if (result.added) save(result.store)
+          const store = load()
+          const result = addEpisode(store, conversationId, script, { round, source: revision })
+          if (result.store !== store) save(result.store)
+        } else {
+          notices.set(conversationId, { revision, retry: false, text: '这段对话暂时没有可演的内容。可以聊聊当时发生了什么、在场的人和说过的话。' })
         }
       } catch {
-        // 后台排演失败不打扰用户，下一轮对话会带着完整上下文重排。
+        if (running === request && !controller.signal.aborted && sameSource(request, currentSource())) {
+          notices.set(conversationId, { revision, retry: true, text: '暂时没排好。可以关掉，再点一次「演绎」重试。' })
+        }
       } finally {
-        running.delete(sessionId)
-        refresh()
-        if (dirty.delete(sessionId) && activeId() === sessionId) void rehearse(sessionId)
+        if (running === request) {
+          running = undefined
+          refresh()
+        }
       }
     }
 
     const player = createPlayer({
+      alternatives: ctx.api.theater.alternatives,
       onDeleteAll() {
-        save(removeTheaterSession(load(), activeId()))
+        const id = playerConversationId
+        if (running?.conversationId === id) {
+          running.controller.abort()
+          running = undefined
+        }
+        notices.delete(id)
+        save(removeTheaterSession(load(), id))
         refresh()
       },
-      onClose() { button.setAttribute('aria-expanded', 'false') }
+      onClose() {
+        playerConversationId = ''
+        button.setAttribute('aria-expanded', 'false')
+      }
     })
 
     button.addEventListener('click', () => {
-      const id = activeId()
-      const episodes = episodesOf(load(), id) as TheaterEpisode[]
+      void rehearse()
+      const { conversationId, episodes, status } = view()
+      playerConversationId = conversationId
       button.setAttribute('aria-expanded', 'true')
-      player.open(episodes, statusFor(id))
+      player.open(episodes, status)
     })
 
     ctx.services.theater = {
-      episodes: () => episodesOf(load(), activeId()),
-      status: () => statusFor(activeId())
+      snapshot: view,
+      ensureEpisode() { void rehearse() }
     }
 
-    ctx.events.on('chat.roundDelivered', ({ sessionId }) => { void rehearse(sessionId) })
-    ctx.events.on('chat.contextChanged', () => refresh())
+    ctx.events.on('chat.contextChanged', () => {
+      const source = currentSource()
+      if (running && !sameSource(running, source)) {
+        running.controller.abort()
+        running = undefined
+      }
+      if (player.isOpen() && source.conversationId === playerConversationId) void rehearse()
+      refresh()
+    })
     ctx.events.on('navigate', () => { if (player.isOpen()) player.close() })
     refresh()
   }

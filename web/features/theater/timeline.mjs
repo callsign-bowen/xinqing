@@ -63,6 +63,7 @@ export function buildTimeline(script) {
 
   return script.beats.map((beat, index) => {
     const actor = beat.actor
+    const previousPosition = positions[actor]
     const other = beat.target && beat.target in positions ? beat.target : nearestOther(positions, actor)
     switch (beat.action) {
       case 'enter':
@@ -96,11 +97,15 @@ export function buildTimeline(script) {
     const stepFacing = { ...facing }
     if (beat.action === 'turn_away') stepFacing[actor] = -facing[actor]
     if (beat.action === 'exit') stepFacing[actor] = positions[actor] > 50 ? 1 : -1
+    // 有些旧剧本把告别台词与退场合成一拍。说完再退场，下一拍仍按离场后的站位回放。
+    const hasOffstageSpeech = !onStage(positions[actor]) && typeof beat.line === 'string' && beat.line.trim()
+    const speechPosition = hasOffstageSpeech ? (onStage(previousPosition) ? previousPosition : home[actor]) : undefined
     return {
       ...beat,
       index,
       positions: { ...positions },
       facing: stepFacing,
+      speechPosition,
       duration: beatDuration(beat)
     }
   })

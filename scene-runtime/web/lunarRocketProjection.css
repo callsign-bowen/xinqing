@@ -1,0 +1,64 @@
+.lunar-rocket-trigger {
+  position: absolute;
+  z-index: 1;
+  min-width: 44px;
+  min-height: 44px;
+  transform: translate(-50%, -5px);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #e4f8ff;
+  font: 13px system-ui, sans-serif;
+  cursor: pointer;
+}
+.lunar-rocket-trigger span { padding: 3px 9px; border-radius: 9px; background: #17293ac9; }
+.lunar-rocket-trigger:focus-visible { outline: 2px solid #fff; border-radius: 10px; }
+.lunar-rocket-projection { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.lunar-rocket-beam {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(var(--beam-left), var(--beam-right), var(--lens-x) var(--lens-y));
+  background: repeating-linear-gradient(0deg, #76dfff10 0 1px, transparent 2px 6px), linear-gradient(0deg, #4addff70, #369bd530 60%, #8cf3ff28) 0 var(--beam-top)/100% calc(var(--lens-y) - var(--beam-top)) no-repeat;
+  animation: lunar-beam-arrive .44s .09s ease-out both;
+}
+.lunar-rocket-light {
+  position: absolute;
+  left: var(--lens-x);
+  top: var(--lens-y);
+  width: 72px;
+  height: 72px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #f3ffffdd, #56e3ff8c 28%, #3696ff38 48%, transparent 72%);
+  animation: lunar-beam-arrive .26s ease-out both;
+}
+.lunar-rocket-options { position: absolute; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 12px; }
+.lunar-rocket-options button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 4px 7px;
+  border: 1px solid #8ee8ffbf;
+  border-radius: 7px 18px 7px 18px;
+  background: repeating-linear-gradient(0deg, #62eaff0c 0 1px, transparent 1px 5px), linear-gradient(125deg, #215b76e6, #0f3040ed 70%, #22647ee6);
+  color: #e6fbff;
+  font: 600 13px system-ui, sans-serif;
+  text-shadow: 0 0 8px #3fdaff91;
+  box-shadow: inset 0 0 12px #64ccff30, 0 0 12px #6ee3ff47;
+  pointer-events: auto;
+  cursor: pointer;
+  animation: lunar-option-arrive .36s var(--option-delay) ease-out both;
+}
+.lunar-rocket-options button:nth-child(even) { margin-top: 7px; margin-bottom: -7px; }
+.lunar-rocket-options button:is(:hover, :focus-visible) { background-color: #2e7a99; outline: 2px solid #9af1ff; outline-offset: 2px; }
+.lunar-rocket-options button svg { flex: none; color: #a1ebff; }
+@keyframes lunar-beam-arrive { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lunar-option-arrive {
+  0% { opacity: 0; transform: translateY(15px) scale(.91); pointer-events: none; }
+  99% { pointer-events: none; }
+  100% { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .lunar-rocket-projection * { animation: none; } }
