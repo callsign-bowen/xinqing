@@ -123,7 +123,7 @@ export function createDiaryWeather() {
       panel.append(status)
     }
     if (isLive && !consent) {
-      panel.append(element('p', '开启后，首页和日记本会显示当地天气。只向 Open-Meteo 发送约 1 公里精度的坐标，日记只保存天气读数。'))
+      panel.append(element('p', '开启后，首页和手账日记会显示当地天气。只向 Open-Meteo 发送约 1 公里精度的坐标，日记只保存天气读数。'))
     }
     if (isLive && !pending) {
       const start = element('button', consent ? '重新获取天气' : '启用定位天气')

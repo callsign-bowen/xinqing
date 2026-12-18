@@ -1,3 +1,6 @@
+import { sceneLook } from './sceneLook';
+import { createScenicFootprints } from './scenicFootprints';
+import type { LunarGroundFootprint } from '../../web/kernel/api';
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
@@ -17,6 +20,9 @@ import './oceanViewport.css';
 
 export interface OceanViewport {
   dispose(): void;
+  captureLunarFootprint(requestId: string): void;
+  setLunarGroundMarkers(markers: LunarGroundFootprint[]): void;
+  setFollowing(enabled: boolean): void;
   reset(): void;
   resume(): void;
   pause(): void;
@@ -52,6 +58,9 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
   let quality: Quality = coarse || innerWidth < 700 ? 'mobile' : 'fine';
   let disposed = false, generation = 0, loading: AbortController | undefined, asset: THREE.Group | undefined;
   let raf = 0, moving = !reduced.matches, last = 0, time = 0, active = true;
+  let following = false;
+  const parkedOffset = new THREE.Vector3();
+  const swimStart = new THREE.Vector3();
   let yaw = 0, pitch = 0, zoom = 1;
   const origin = new THREE.Vector3(), referenceRotation = new THREE.Quaternion();
   const worldUp = new THREE.Vector3(0, 1, 0), localRight = new THREE.Vector3(1, 0, 0), localForward = new THREE.Vector3(0, 0, 1);
@@ -87,12 +96,13 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
   const screenWatch = shared && createScreenWatch(shared.screenHost, camera, reduced);
   let crystal: THREE.Group | undefined;
   let journal: ReturnType<typeof createScenicJournal> | undefined;
+  const footprints = shared && createScenicFootprints(scene, shared.screenHost, () => octopus?.root, wake);
   const homeBubbles = shared && createOceanHomeBubbles(surface, shared.onHomeEntry, shared.onHomeBubbles);
   const caveMouth = new THREE.Vector3();
   const pickRay = new THREE.Raycaster();
   const pickPoint = new THREE.Vector2();
   let renderer: THREE.WebGLRenderer;
-  try { renderer = new THREE.WebGLRenderer({ antialias: !coarse, powerPreference: 'high-performance' }); }
+  try { renderer = new THREE.WebGLRenderer({ antialias: quality === 'fine' && !coarse, powerPreference: 'high-performance' }); }
   catch (error) { lifetime.abort(); host.dataset.state = 'error';status.textContent = '三维画面暂时无法打开，请重试。';throw error; }
   renderer.outputColorSpace = THREE.SRGBColorSpace;renderer.toneMapping = THREE.NoToneMapping;
   renderer.domElement.style.opacity = '0';
@@ -101,7 +111,7 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
   const loader = new GLTFLoader();loader.setDRACOLoader(decoder);
   const textureLoader = new THREE.TextureLoader();
   function texture(name: string, flipY: boolean, repeat = false): Promise<THREE.Texture> {
-    return textureLoader.loadAsync(ASSETS + name + '.webp').catch(() => {
+    return textureLoader.loadAsync(ASSETS + name + (quality === 'mobile' ? '-mobile.webp' : '.webp')).catch(() => {
       lifetime.signal.throwIfAborted();
       return textureLoader.loadAsync(ASSETS + name + '.png');
     }).then(t => {
@@ -136,13 +146,16 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
     const turningPages = journal?.update(now);
     if (!screenWatch?.active) {
       lookYaw.setFromAxisAngle(worldUp, yaw);lookPitch.setFromAxisAngle(localRight, pitch);
-      camera.position.copy(origin);camera.quaternion.copy(referenceRotation).premultiply(lookYaw).multiply(lookPitch);
+      camera.position.copy(origin).add(parkedOffset);camera.quaternion.copy(referenceRotation).premultiply(lookYaw).multiply(lookPitch);
     }
     if (!screenWatch?.active) swim?.update(Math.min(elapsed, .24));
     if (octopus) {
       const traveling = !screenWatch?.active && swim?.moving();
       const pose = octopus.update(traveling ? Math.min(elapsed, .15) : dt, moving && !reduced.matches, traveling);
       if (host.dataset.octopusPose !== pose) host.dataset.octopusPose = pose;
+    }
+    if (following && octopus && !screenWatch?.active) {
+      camera.position.copy(origin).add(octopus.root.position).sub(swimStart);
     }
     renderer.render(scene, camera);
     if (octopusHome && homeBubbles) {
@@ -154,6 +167,7 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
       );
     }
     if(octopus&&shared){const p=new THREE.Vector3(0,1.75,0).applyMatrix4(octopus.root.matrixWorld).project(camera);shared.onAnchor({x:(p.x+1)/2*host.clientWidth,y:(1-p.y)/2*host.clientHeight,visible:Math.abs(p.x)<1&&Math.abs(p.y)<1&&Math.abs(p.z)<1});}
+    if(!host.dataset.assetsReady && asset && octopus && octopusHome && crystal && journal)host.dataset.assetsReady='true';
     host.dataset.triangles = String(renderer.info.render.triangles);
     if (flying || turningPages || (moving && asset) || octopus?.hasTransientMotion() || (!screenWatch?.active && swim?.active())) raf = requestAnimationFrame(renderFrame);
   }
@@ -162,7 +176,14 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
     if (journal?.leave() || screenWatch?.leave()) wake();
     return screenWatch?.active ?? false;
   }
-  function reset(): void { homeBubbles?.close(); if (!leaveScreen()) { yaw = 0;pitch = 0;zoom = 1;fit(); } }
+  function setFollowing(enabled: boolean): void {
+    if (following === enabled) return;
+    if (!enabled && octopus) parkedOffset.copy(octopus.root.position).sub(swimStart);
+    following = enabled;
+    if (enabled) yaw = pitch = 0;
+    wake();
+  }
+  function reset(): void { homeBubbles?.close(); if (!leaveScreen()) { parkedOffset.set(0, 0, 0);yaw = 0;pitch = 0;zoom = 1;fit(); } }
   function pause():void{active=false;cancelAnimationFrame(raf);raf=0;for(const id of points.keys()){try{gestureSurface.releasePointerCapture(id);}catch{/* Already released. */}}points.clear();press=undefined;}
   function resume():void{if(disposed)return;active=true;last=0;fit();wake();}
   function greet(): void { octopus?.greet(); wake(); }
@@ -174,6 +195,7 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
   function dispose(): void {
     if (disposed) return;disposed = true;generation++;loading?.abort();lifetime.abort();resize.disconnect();
     signal?.removeEventListener('abort', dispose);cancelAnimationFrame(raf);
+    footprints?.dispose();
     swim?.dispose();
     octopus?.dispose(); octopus = undefined;
     screenWatch?.dispose();
@@ -211,7 +233,8 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
   gestureSurface.addEventListener('pointerdown', event => {
     if (!active || (screenWatch?.active && !journal?.acceptsTap) || event.button !== 0 || !isSceneBackground(event.target)) return;
     if(!shared)surface.focus({ preventScroll: true });try{gestureSurface.setPointerCapture(event.pointerId);}catch{/* Native capture may be unavailable. */}
-    if(event.isPrimary)press={x:event.clientX,y:event.clientY,id:event.pointerId};
+    if(points.size)press=undefined;
+    else if(event.isPrimary)press={x:event.clientX,y:event.clientY,id:event.pointerId};
     points.set(event.pointerId, { x: event.clientX, y: event.clientY });pinch = 0;
   }, opt);
   gestureSurface.addEventListener('pointermove', event => {
@@ -227,7 +250,10 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
       const [a, b] = [...points.values()];const distance = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinch > 0) { zoom = THREE.MathUtils.clamp(zoom * pinch / Math.max(distance, 1), .62, 1.25);fit(); }pinch = distance;
     } else {
-      yaw -= (current.x - before.x) * .0035;pitch = THREE.MathUtils.clamp(pitch - (current.y - before.y) * .0024, -.48, .48);wake();
+      const delta = sceneLook(current.x - before.x, current.y - before.y, gestureSurface.clientWidth);
+      yaw += delta.yaw;
+      pitch = THREE.MathUtils.clamp(pitch + delta.pitch, -.48, .48);
+      wake();
     }
   }, opt);
   const release = (event: PointerEvent) => {
@@ -240,6 +266,7 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
         if (journal?.tap(ray)) gestureSurface.style.cursor = '';
         else if (prop) watchCrystal(prop);
         else if (!screenWatch?.active && octopus?.touch(ray)) { swim?.stop(); wake(); shared?.onActivate(); }
+        else if (!screenWatch?.active && footprints?.tap(ray, reefs)) wake();
         else if (!screenWatch?.active && swim) {
           const target = pickWalkTarget(ray, [...sand, ...reefs, ...(crystal ? [crystal] : []), ...(octopusHome ? [octopusHome] : [])], {
             roots: sand, minUp: .65, accepts: point => acceptsSwim(point.x, point.z),
@@ -317,6 +344,7 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
       if (disposed || request.signal.aborted) { created.dispose(); return; }
       addOctopusShadow(created.root, groundY);
       created.setChatMood(chatMood);
+      swimStart.copy(created.root.position);
       octopus = created;
       scene.add(octopus.root);
       swim = createCompanionTravel(octopus.root, {
@@ -333,6 +361,12 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
   octopusRetry.addEventListener('click', () => { void prepareOctopus(); }, opt);
 
   try {
+    // Start the environment transfer alongside its textures and consume it once.
+    const firstModel = fetch(`${ASSETS}ocean-open-front-${quality}.glb`, { signal: lifetime.signal }).then(response => {
+      if (!response.ok) throw new Error('Ocean model HTTP ' + response.status);
+      return response.arrayBuffer();
+    });
+    void firstModel.catch(() => {});
     const [atlas, sandTexture, foreground, distant] = await Promise.all([
       texture('pigment-atlas', true), texture('sand-wash', true, true), texture('foreground', false), texture('distant-reef', false, true)
     ]);
@@ -377,14 +411,16 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
       uniforms: { water: { value: distant } }
     }));overhead.name = 'Continuous painted water canopy';overhead.renderOrder = -15;scene.add(overhead);
 
-    async function load(next: Quality): Promise<void> {
+    async function load(next: Quality, initial?: Promise<ArrayBuffer>): Promise<void> {
       const ticket = ++generation;loading?.abort();loading = new AbortController();const request = loading;
       qualityButton.disabled = true;status.hidden = false;status.textContent = '正在准备珊瑚与礁石…';host.dataset.state = 'loading';
       let gltf: GLTF | undefined;
       try {
-        const response = await fetch(`${ASSETS}ocean-open-front-${next}.glb`, { signal: request.signal });
+        const bytes = await (initial ?? fetch(`${ASSETS}ocean-open-front-${next}.glb`, { signal: request.signal }).then(response => {
         if (!response.ok) throw new Error(`海底模型载入失败（${response.status}）`);
-        const bytes = await response.arrayBuffer();request.signal.throwIfAborted();
+        return response.arrayBuffer();
+        }));
+        request.signal.throwIfAborted();
         gltf = await loader.parseAsync(bytes, new URL(ASSETS, location.href).href);
         if (disposed || ticket !== generation || request.signal.aborted) { discardGeometry(gltf.scene);return; }
         gltf.scene.traverse(o => {
@@ -421,7 +457,7 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
       finally { if (!disposed && ticket === generation) qualityButton.disabled = false; }
     }
     qualityButton.addEventListener('click', () => { void load(quality === 'fine' ? 'mobile' : 'fine').catch(() => { status.textContent = '画质切换暂时失败，请再试一次或返回聊天。'; }); }, opt);
-    await load(quality);
+    await load(quality, firstModel);
     // Show the environment immediately. The larger character loads independently,
     // and a character error must never tear down an already usable ocean.
     signal?.throwIfAborted();
@@ -433,6 +469,7 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
         theme: 'ocean', scene, watch: screenWatch, position: new THREE.Vector3(x, seabedHeight(x, z) ?? 0, z),
         camera: origin, reducedMotion: reduced, wake,
         onOpen: () => shared?.screenHost.dispatchEvent(new CustomEvent('ambient-workbench-diary')),
+        onCalendarOpen: () => shared?.screenHost.dispatchEvent(new Event('ambient-open-calendar')),
         onFocus: detail => shared?.screenHost.dispatchEvent(new CustomEvent('ambient-workbench-focus', { detail })),
       });
       wake();
@@ -446,6 +483,6 @@ export async function createOceanViewport(host: HTMLElement, signal?: AbortSigna
         wake();
       }).catch(() => { /* An unavailable prop can leave the ocean and companion usable. */ });
     }
-    return { dispose, reset, pause, resume, greet, leaveScreen, closeWorkbenchDiary: () => journal?.closeDiary(), setChatMood };
+    return { captureLunarFootprint: id => footprints?.captureLunarFootprint(id), setLunarGroundMarkers: values => footprints?.setLunarGroundMarkers(values), setFollowing, dispose, reset, pause, resume, greet, leaveScreen, closeWorkbenchDiary: () => { if (following) leaveScreen(); else journal?.closeDiary(); }, setChatMood };
   } catch (error) { if (!disposed) { dispose();host.dataset.state = 'error'; }throw error; }
 }

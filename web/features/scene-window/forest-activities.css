@@ -1,0 +1,164 @@
+#page-ai:not([data-scene-fullscreen]) [data-forest-activity],
+#page-ai:not(:has(.ai-scene-window[data-scene="forest"])) [data-forest-activity] { display: none; }
+#page-ai[data-scene-fullscreen]:has(.ai-scene-window[data-scene="forest"]) .ai-plus-panel {
+  flex-wrap: wrap;
+  gap: 12px clamp(6px, 2vw, 18px);
+}
+
+.forest-activity {
+  --pine: #255946;
+  --muted: #526954;
+  --line: #cbd6c5;
+  width: min(424px, calc(100% - 24px));
+  max-width: none;
+  max-height: min(90dvh, 850px);
+  padding: 0;
+  margin: auto;
+  color-scheme: light;
+  color: #1d4135;
+  background: #faf9ef;
+  border: 1px solid #e1e4cf;
+  border-radius: 24px;
+  box-shadow: 0 18px 68px #0f211b66;
+  font: 15px/1.65 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  text-align: center;
+  overscroll-behavior: contain;
+  overflow: hidden;
+}
+.forest-activity[open] { display: flex; flex-direction: column; }
+.forest-activity::backdrop { background: #10251faa; backdrop-filter: blur(5px); }
+.forest-activity * { box-sizing: border-box; }
+.forest-activity header { position: relative; flex: none; }
+.grove-sky { display: block; width: 100%; height: clamp(102px, 17dvh, 144px); }
+.forest-activity h2 {
+  position: absolute;
+  left: 15%;
+  top: 30%;
+  margin: 0;
+  letter-spacing: .08em;
+  color: #193e32;
+  font: 700 clamp(21px, 6vw, 27px)/1.5 "Songti SC", SimSun, serif;
+}
+.grove-body {
+  padding: 20px clamp(16px, 5vw, 28px) 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.forest-activity :is(p, h3, h4, fieldset) { margin: 0; padding: 0; }
+.forest-activity h3 { font-size: 19px; line-height: 1.55; outline: none; text-wrap: balance; }
+.forest-activity button {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--pine);
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.forest-activity button:focus-visible { outline: 3px solid #a26129; outline-offset: 2px; }
+.forest-activity .grove-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 44px;
+  color: #183f31;
+  background: radial-gradient(circle, #fffef0cd 52%, transparent 54%);
+  font: 24px/1 system-ui, sans-serif;
+}
+.forest-activity fieldset { min-width: 0; border: 0; margin: 16px 0; }
+.forest-activity legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.grove-row { display: flex; gap: 7px; }
+.grove-row button, .grove-options button { flex: 1; padding-inline: 1px; border-color: var(--line); background: #fffef8; }
+.forest-activity button[aria-pressed="true"] {
+  color: #1b4f38;
+  border-color: #4b7e61;
+  background: #dfedd9;
+  box-shadow: inset 0 0 0 1px #4b7e61;
+  font-weight: 600;
+}
+.forest-activity .grove-primary { width: 100%; background: var(--pine); color: white; font-size: 16px; min-height: 48px; }
+.forest-activity button:disabled { opacity: .48; cursor: default; }
+@media (hover: hover) {
+  .forest-activity button:enabled:hover { border-color: #588161; filter: brightness(.95); }
+}
+.forest-activity .grove-intro { color: #354f3f; text-wrap: pretty; }
+.forest-activity .grove-meta { color: #7e522e; margin: 22px 0; font-size: 14px; }
+.forest-activity .grove-hint { font-size: 12px; color: var(--muted); margin-top: 10px; }
+.forest-activity .grove-hint:empty { display: none; }
+.grove-body > :is(.grove-primary, .grove-row, .grove-intro):not(:first-child) { margin-top: 16px; }
+.grove-progress { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+.grove-progress progress { flex: 1; min-width: 0; height: 7px; accent-color: var(--pine); border: 0; border-radius: 8px; overflow: hidden; }
+.grove-progress progress::-webkit-progress-bar { background: #dde4d5; }
+.grove-progress progress::-webkit-progress-value { background: var(--pine); }
+.grove-progress + h3 { min-height: 3.1em; display: grid; align-content: center; }
+.grove-options { display: grid; gap: 8px; margin: 16px 0; }
+.grove-auto { flex: 1; align-self: center; color: var(--muted); font-size: 13px; }
+.grove-options button { width: 100%; font-size: 15px; }
+.grove-trait { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); text-align: left; }
+.grove-trait h4, .grove-scale { display: flex; justify-content: space-between; align-items: center; }
+.grove-trait h4 span { font-size: 14px; color: var(--pine); font-variant-numeric: tabular-nums; }
+.grove-scale { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.grove-scale i { flex: 1; margin: 0 14px; height: 5px; background: #d9dfcc; border-radius: 6px; position: relative; }
+.grove-scale i::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: var(--position);
+  transform: translate(-50%, -50%);
+  width: 11px;
+  height: 11px;
+  border: 2px solid #fffdf2;
+  border-radius: 50%;
+  background: var(--pine);
+  box-shadow: 0 0 0 1px var(--pine);
+}
+.grove-trait p { color: #374f42; font-size: 14px; }
+.grove-breath {
+  width: min(55vw, 30dvh, 225px);
+  min-width: 155px;
+  aspect-ratio: 1;
+  display: grid;
+  align-content: center;
+  justify-content: center;
+  margin: 12px auto 24px;
+  position: relative;
+  isolation: isolate;
+}
+.grove-halo {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid #8cb098;
+  background: radial-gradient(circle, #fbf9db 12%, #d2e8cd 65%, #adc8ad);
+  box-shadow: 0 0 0 7px #73ac882b, 0 0 0 14px #73ac8817;
+  transition: transform .1s linear;
+  z-index: -1;
+}
+.grove-breath strong { font-size: clamp(26px, 7vw, 33px); line-height: 1.4; font-weight: 500; font-variant-numeric: tabular-nums; }
+.grove-breath span { color: var(--pine); letter-spacing: .1em; }
+.forest-activity .grove-mute { text-decoration: underline; text-underline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .grove-halo { transition: none; transform: none !important; }
+}
+@media (max-width: 365px) {
+  .grove-row { gap: 4px; }
+  .grove-row button { font-size: 13px; }
+}
+@media (max-height: 720px) {
+  .grove-body { padding-block: 12px; }
+  .grove-sky { height: 80px; }
+  .grove-options { margin: 8px 0; gap: 5px; }
+  .grove-progress { margin-bottom: 6px; }
+  .forest-activity fieldset { margin-block: 10px; }
+}
+@media (max-height: 490px) {
+  .grove-sky { height: 54px; }
+  .forest-activity h2 { top: 16%; font-size: 21px; }
+  .grove-breath { margin-block: 8px; }
+}

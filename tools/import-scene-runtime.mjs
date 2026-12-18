@@ -44,7 +44,7 @@ async function copyDependency(file) {
 for (const entry of ['web/ambientWindowViewport.ts', 'forest/index.html', 'bedroom/index.html']) await copyDependency(path.join(sourceRoot, entry))
 // These paths are requested by the original renderers at runtime.
 const publicAssets = [
-  ...['lunar-camp.glb','lunar-astronaut-supplied.glb','quiet-window.glb','quiet-window-rear.glb','window-kitten-rebound.glb','scene-dog-greeting.glb','nuo-bedroom.glb','nuo-companion-rigged.glb','ocean-octopus.glb'].map(name => 'models/' + name),
+  ...['lunar-camp.glb','lunar-astronaut-supplied.glb','scene-dog-greeting.glb','nuo-bedroom.glb','nuo-companion-rigged.glb','ocean-octopus.glb'].map(name => 'models/' + name),
   'scenes/lunar/deep-sky-8k.jpg', 'scenes/lunar/preview.png',
   ...['ocean-open-front-fine.glb','ocean-open-front-mobile.glb','pigment-atlas.png','sand-wash.png','foreground.png','distant-reef.png','poster.webp','thumbnail.webp','draco/draco_wasm_wrapper.js','draco/draco_decoder.wasm'].map(name => 'scenes/ocean/' + name),
   'draco/draco_decoder.js','draco/draco_decoder.wasm','draco/draco_wasm_wrapper.js',

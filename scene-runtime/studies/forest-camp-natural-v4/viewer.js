@@ -1,14 +1,18 @@
+import { createPerchedParrot } from './perchedParrot.js';
+import { createScenicFootprints } from '../../web/scenicFootprints.ts';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createCampEnvironment, CAMP_PALETTE } from './environment360.js';
+import { createCampEnvironment, createRearBackdropGeometry, CAMP_PALETTE } from './environment360.js';
 import { createCameraSafety } from './cameraSafety.js';
 import { createExpandedMeadow, MEADOW_RADIUS } from './meadowExtension.js';
 import { addSceneDog } from '../../web/sceneDog.ts';
 import '../../web/sceneDogChat.css';
+import { sceneZoom } from '../../web/scenePinch.ts';
 import { createEmbeddedSceneBridge } from '../../web/embeddedSceneBridge.ts';
+import { sceneLook } from '../../web/sceneLook.ts';
 import { createScreenWatch } from '../../web/screenWatch.ts';
 import { createScenicJournal } from '../../web/scenicJournal.ts';
 import { SHADOW_STAGE_POSITION, disposeShadowStage, loadShadowStage } from '../../web/forestShadowStage.ts';
@@ -40,30 +44,96 @@ const states={
 let renderer,controls,model,resizeObserver,safety,frameId=null;
 let dog=null;
 let screenWatch,shadowCabinet,journal;
-let campSign,campSignLit=false;
-let dogTravel,walkHit;
+let campSign,campSignLit=false,parrot;
+let dogTravel,walkHit,approachFire;
+const fireTargets=[],flames=[],embers=[],propRoots=[];
+const propNotice=document.createElement('p');
+propNotice.className='forest-loading';
+Object.assign(propNotice.style,{top:'22%',fontSize:'14px',color:'#32412e'});
+propNotice.setAttribute('role','status');propNotice.hidden=true;stage.append(propNotice);
+let noticeTimer;
+function hidePropNotice(){clearTimeout(noticeTimer);propNotice.hidden=true;}
+const hearth=new THREE.Vector3(.15,.24,.6);
+let fireLit=false,fireLevel=0,warming=false;
+function changeFire(lit){
+  if(!ambientActive||screenWatch?.active||lit===fireLit)return;
+  fireLit=lit;
+  if(lit)warming=approachFire?.()??false;
+  else if(warming){dogTravel?.stop();warming=false;}
+  stage.dataset.campfire=lit?'lit':'off';request();
+}
+function updateFire(dt){
+  const goal=Number(fireLit);
+  if(goal===fireLevel)return;
+  const step=preference.matches?1:dt/(fireLit?1.5:.65);
+  fireLevel+=Math.sign(goal-fireLevel)*Math.min(Math.abs(goal-fireLevel),step);
+  for(const flame of flames){
+    flame.visible=fireLevel>0;
+    flame.material.opacity=.65*fireLevel;
+    flame.scale.y=Math.max(.001,fireLevel);
+    flame.position.y=hearth.y*(1-flame.scale.y);
+  }
+  for(const ember of embers)ember.visible=fireLevel>.18;
+  flameLight.intensity=7*fireLevel;
+}
 let ambientActive=true;
+let following=false;
+const entryRotation=new THREE.Quaternion();
+let zoomScale=1;
 let orbitX=0,orbitY=0,lastOrbitAt=-Infinity;
-const orbitOffset=new THREE.Vector3(),orbitSphere=new THREE.Spherical();
+const lookRotation=new THREE.Euler(0,0,0,'YXZ');
+const footprints=createScenicFootprints(scene,stage,()=>dog?.root,request);
 const sceneBridge=createEmbeddedSceneBridge({camera,character:()=>dog?.root,height:1.9,
+  zoom(ratio){
+    if(screenWatch?.active)return;
+    zoomScale=sceneZoom(zoomScale,ratio);
+    camera.fov=(camera.aspect<1?70:54)*zoomScale;
+    camera.updateProjectionMatrix();request();
+  },
   touch(ray){if(!dog?.touch(ray))return false;dogTravel?.stop();return true;},
-  groundTap(ray){const point=walkHit?.(ray);if(point&&dogTravel.goTo(point))request();},
+  groundTap(ray){const point=walkHit?.(ray);if(point&&dogTravel.goTo(point)){warming=false;request();}},
   chat:mood=>dog?.setChatMood(mood),
   screenHost:stage,
   screenTap(ray){
+    if(!screenWatch?.active&&parrot?.pick(ray)){request();return true;}
     if(!screenWatch?.active&&campSign?.pick(ray)){sceneBridge.campSignTap();return true;}
     if(campSignLit){sceneBridge.dismissCampSign();return true;}
     if(journal?.tap(ray)){orbitX=orbitY=0;lastOrbitAt=-Infinity;request();return true;}
     if(screenWatch?.active)return true;
+    const hit=ray.intersectObjects(propRoots,true)[0];
+    if(hit){
+      let root=hit.object;
+      while(root.parent&&!root.userData.forestActivity)root=root.parent;
+      if(root.userData.forestActivity){
+        hidePropNotice();
+        sceneBridge.openForestActivity(root.userData.forestActivity);
+        return true;
+      }
+    }
+    const fireHit=ray.intersectObjects(fireTargets,false).find(hit=>hit.object.visible);
+    if(fireHit){
+      const point=fireHit.point.clone().project(camera);
+      sceneBridge.campfirePrompt(fireLit,(point.x+1)/2,(1-point.y)/2);
+      return true;
+    }
     const prop=screenWatch?.pick(ray);
-    if(!prop||!screenWatch.open(prop))return false;
+    if(!prop||!screenWatch.open(prop))return footprints.tap(ray,propRoots);
     orbitX=orbitY=0;lastOrbitAt=-Infinity;request();return true;
   },
-  closeDiary(){journal?.closeDiary();},
+  captureFootprint:footprints.captureLunarFootprint,setMarkers:footprints.setLunarGroundMarkers,
+  setCampfire:changeFire,
+  setFollowing(enabled){
+    if(following===enabled)return;
+    following=enabled;
+    orbitX=orbitY=0;lastOrbitAt=-Infinity;
+    if(enabled)camera.quaternion.copy(entryRotation);
+    request();
+  },
+  closeDiary(){if(following)journal?.leave();else journal?.closeDiary();request();},
   lightCampSign(value){campSignLit=value;campSign?.setLit(value);request();},
   leaveScreen(){if(journal?.leave()||screenWatch?.leave())request();},
   rotate(dx,dy){if(screenWatch?.active)return;orbitX+=dx;orbitY+=dy;lastOrbitAt=performance.now();request();},
-  reset(){if(screenWatch?.active){if(journal?.leave()||screenWatch.leave())request();return;}orbitX=orbitY=0;lastOrbitAt=-Infinity;view('companion');},
+  reset(){if(screenWatch?.active){if(journal?.leave()||screenWatch.leave())request();return;}zoomScale=1;orbitX=orbitY=0;lastOrbitAt=-Infinity;view('companion');},
   greet(){dog?.greet();request();},active(value){ambientActive=value;if(value){lastAt=null;request();}else{orbitX=orbitY=0;lastOrbitAt=-Infinity;if(frameId!==null)cancelAnimationFrame(frameId);frameId=null;}}
 });
 if(sceneBridge.embedded){screenWatch=createScreenWatch(stage,camera,preference);states.companion={position:[3.7,2.3,7.2],target:[2.75,1.12,1.8],fov:40};document.querySelector('.forest-controls')?.setAttribute('hidden','');}
@@ -84,11 +154,12 @@ const treeTrunks=new Map();
 let turfFineGeometry=null,turfDistanceGeometry=null,turfFineMaterial=null,turfDistanceMaterial=null;
 const wireMaterial=new THREE.MeshBasicMaterial({color:'#395c70',wireframe:true});ownedMaterials.add(wireMaterial);
 
-function addContinuousTurf(patch,binary,atlas){
+async function addContinuousTurf(patch,binary,atlas){
   if(disposed)return;
   const header=new DataView(binary);const magic=new TextDecoder().decode(new Uint8Array(binary,0,4));
-  if(magic!=='TURF'||header.getUint32(4,true)!==1||header.getUint32(12,true)!==6)throw new Error('Invalid turf layout');
-  const count=header.getUint32(8,true);if(binary.byteLength!==16+count*24)throw new Error('Incomplete turf data');
+  const packed=magic==='TRF2';
+  if(!packed&&(magic!=='TURF'||header.getUint32(4,true)!==1||header.getUint32(12,true)!==6))throw new Error('Invalid turf layout');
+  let count=packed?0:header.getUint32(8,true);if(!packed&&binary.byteLength!==16+count*24)throw new Error('Incomplete turf data');
   patch.scene.updateMatrixWorld(true);const pieces=[];
   patch.scene.traverse(object=>{
     if(!object.isMesh)return;
@@ -110,32 +181,39 @@ function addContinuousTurf(patch,binary,atlas){
   const distantGeometry=mergeGeometries(cards,false);cards.forEach(g=>g.dispose());geometries.add(distantGeometry);
   const distantMaterial=new THREE.MeshBasicMaterial({map:atlas,color:'#c9e0ba',side:THREE.DoubleSide,alphaTest:.20,alphaToCoverage:!embedded,toneMapped:false});ownedMaterials.add(distantMaterial);
   turfFineGeometry=geometry;turfDistanceGeometry=distantGeometry;turfFineMaterial=material;turfDistanceMaterial=distantMaterial;
-  const data=new Float32Array(binary,16);const buckets=new Map();
+  const data=new Float32Array(binary,packed?0:16);const buckets=new Map();
   const chunkSize=embedded?6:8;
-  for(let i=0;i<count;i++){
+  let sliceStart=performance.now();
+  const nextSlice=async()=>{
+    await new Promise(resolve=>requestAnimationFrame(resolve));
+    sliceStart=performance.now();
+  };
+  if(packed){
+    let offset=8;
+    for(let chunk=0;chunk<header.getUint32(4,true);chunk++){
+      const x=header.getInt32(offset,true),z=header.getInt32(offset+4,true),length=header.getUint32(offset+8,true);
+      offset+=12;
+      buckets.set(x+','+z,{start:offset/4,length});
+      offset+=length*24;count+=length;
+    }
+    if(offset!==binary.byteLength)throw new Error('Incomplete mobile turf data');
+  }else for(let i=0;i<count;i++){
+    if(i%2048===0&&performance.now()-sliceStart>=5){await nextSlice();if(disposed)return;}
     const x=data[i*6],y=data[i*6+1];const key=`${Math.floor(x/chunkSize)},${Math.floor(y/chunkSize)}`;
     if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(i);
   }
   const position=new THREE.Vector3(),scale=new THREE.Vector3(),rotation=new THREE.Quaternion(),matrix=new THREE.Matrix4(),up=new THREE.Vector3(0,1,0);
   for(const [key,records] of buckets){
+    if(performance.now()-sliceStart>=5){request();await nextSlice();if(disposed)return;}
     // Keep a spread of tufts across each patch when a lower tier draws fewer instances.
-    let order=records;
-    if(embedded){
-      const tiers=Array.from({length:4},()=>[]);
-      for(const index of records){
-        const hash=Math.imul(index^(index>>>8),0x45d9f3b)>>>0;
-        if((hash>>>5)%2===0)tiers[hash%4].push(index);
-      }
-      order=tiers.flat();
-    }
-    if(!order.length)continue;
+    const order=records;
     const object=new THREE.InstancedMesh(geometry,material,order.length);object.name=`Continuous turf | ${key}`;
     object.userData.turfCount=order.length;
-    order.forEach((index,i)=>{
-      const n=index*6;position.set(data[n],data[n+2],-data[n+1]);rotation.setFromAxisAngle(up,data[n+3]);scale.set(data[n+4],data[n+5],data[n+4]);
+    for(let i=0;i<order.length;i++){
+      const n=packed?order.start+i*6:order[i]*6;position.set(data[n],data[n+2],-data[n+1]);rotation.setFromAxisAngle(up,data[n+3]);scale.set(data[n+4],data[n+5],data[n+4]);
       if(Math.hypot(position.x-2.6,position.z-1.8)<1.1)scale.y*=.22;
       matrix.compose(position,rotation,scale);object.setMatrixAt(i,matrix);
-    });
+    }
     object.instanceMatrix.needsUpdate=true;object.computeBoundingSphere();object.boundingSphere.radius+=.5;object.castShadow=false;object.receiveShadow=true;scene.add(object);turfMeshes.push(object);
   }
   if(sourceTerrain&&sourceRiver){
@@ -172,27 +250,41 @@ function request(){dirty=true;if(!disposed&&ambientActive&&!document.hidden&&fra
 function tick(now){
   frameId=null;if(disposed||!ambientActive||document.hidden||!renderer)return;
   if(orbitX||orbitY){
-    orbitSphere.setFromVector3(orbitOffset.copy(camera.position).sub(controls.target));
-    orbitSphere.theta-=orbitX*Math.PI;
-    orbitSphere.phi=THREE.MathUtils.clamp(orbitSphere.phi-orbitY*Math.PI*.8,.3,Math.PI/2-.055);
-    camera.position.copy(controls.target).add(orbitOffset.setFromSpherical(orbitSphere));
+    // The frame bridge sends fractions of the viewport width. Turn at the
+    // current safe viewpoint so looking behind never sweeps through scenery.
+    const delta=sceneLook(orbitX,orbitY,1);
+    lookRotation.setFromQuaternion(camera.quaternion,'YXZ');
+    lookRotation.y+=delta.yaw;
+    lookRotation.x=THREE.MathUtils.clamp(lookRotation.x+delta.pitch,-Math.PI*.44,Math.PI*.44);
+    camera.quaternion.setFromEuler(lookRotation);
+    camera.updateMatrixWorld();
     orbitX=orbitY=0;
   }
   const screenDriving=screenWatch?.active;
   const flying=screenWatch?.update(now);
   const turningPages=journal?.update(now);
-  const changed=!screenDriving&&controls?.update();
-  const constrained=!screenDriving&&safety?.constrain();
+  const changed=!embedded&&!screenDriving&&controls?.update();
+  const constrained=!embedded&&!screenDriving&&safety?.constrain();
   const dragging=sceneBridge.embedded&&now-lastOrbitAt<165;
   const walking=!screenDriving&&dogTravel?.active();
   const animateDog=moving||(preference.matches&&dog?.isActive());
-  if(dirty||changed||constrained||flying||turningPages||dragging!==turfMoving||((animateDog||walking)&&ready&&now-lastDraw>1000/30-.8)){
+  const fireChanging=fireLevel!==Number(fireLit);
+  if(parrot?.moving()||fireChanging||dirty||changed||constrained||flying||turningPages||dragging!==turfMoving||((animateDog||walking)&&ready&&now-lastDraw>1000/30-.8)){
     const elapsed=lastAt===null?0:(now-lastAt)/1000;
     const dt=Math.min(elapsed,.10);
+    parrot?.update(dt);
+    updateFire(dt);
     if(moving)time.value+=dt;
     if(walking)dogTravel.update(Math.min(elapsed,.24));
     if(dog){dog.update(dt,!screenDriving&&dogTravel?.moving());if(stage.dataset.dogPose!==dog.pose())stage.dataset.dogPose=dog.pose();}
+    if(!screenWatch?.active){
+      if(following&&dog){
+        camera.position.set(0,0,5.4).applyQuaternion(entryRotation).add(dog.root.position);
+        camera.position.y+=1;
+      }
+    }
     updateTurfLOD(dragging);renderer.render(scene,camera);sceneBridge.anchor();
+    if(!stage.dataset.assetsReady&&shadowCabinet&&dog&&journal&&campSign&&propRoots.length===2&&stage.dataset.turfPatches)stage.dataset.assetsReady='true';
     campSign?.publish(sceneBridge.campSignAnchor,!screenDriving);
     lastAt=now;lastDraw=now;dirty=false;
     const triangles=String(renderer.info.render.triangles);
@@ -206,13 +298,13 @@ function tick(now){
       if(now-measureStart>2000){stage.dataset.previewFps=String(Math.round(measureFrames*1000/(now-measureStart)));stage.dataset.cameraSafety=JSON.stringify(safety.stats());measureStart=now;measureFrames=0;}
     }
   }
-  if((animateDog||changed||dragging||flying||turningPages||walking)&&frameId===null)frameId=requestAnimationFrame(tick);
+  if((parrot?.moving()||fireChanging||animateDog||changed||dragging||flying||turningPages||walking)&&frameId===null)frameId=requestAnimationFrame(tick);
 }
 function resize(){
   if(!renderer)return;
   const box=stage.getBoundingClientRect();const aspect=Math.max(.1,box.width/Math.max(1,box.height));camera.aspect=aspect;
   const fov=states[activeView].fov;
-  camera.fov=sceneBridge.embedded?(aspect<1?70:54):aspect>=1.65?fov:THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(fov/2))*16/9/aspect));
+  camera.fov=sceneBridge.embedded?(aspect<1?70:54)*zoomScale:aspect>=1.65?fov:THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(fov/2))*16/9/aspect));
   screenWatch?.resize();
   const ratio=devicePixelRatio||1;
   camera.updateProjectionMatrix();renderer.setPixelRatio(embedded?Math.min(ratio,1):Math.min(ratio*(fineQuality?1.35:1),fineQuality?2:1.25));renderer.setSize(box.width,box.height,false);request();
@@ -223,6 +315,8 @@ function view(name){
   activeView=name;const state=states[name];camera.position.fromArray(state.position);controls.target.fromArray(state.target);
   if(embedded&&journal&&name==='companion'&&stage.clientWidth<stage.clientHeight)controls.target.x+=.78;
   controls.update();
+  if(embedded)safety?.constrain();
+  if(embedded&&name==='companion')entryRotation.copy(camera.quaternion);
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===name)));resize();
 }
 function setMotion(next){moving=next;lastAt=null;motionButton.setAttribute('aria-pressed',String(next));motionButton.textContent=next?'轻柔动态':'静态画面';updateStatus();request();}
@@ -254,7 +348,7 @@ const sun=new THREE.DirectionalLight('#ffe0ad',2.2);sun.position.set(20,22,-18);
 Object.assign(sun.shadow.camera,{near:.1,far:100,left:-27,right:27,top:27,bottom:-27});scene.add(sun);
 const key=new THREE.DirectionalLight('#ffead1',1.0);key.position.set(-9,19,2);scene.add(key);
 const fill=new THREE.DirectionalLight('#d8e1ed',.7);fill.position.set(5,12,15);scene.add(fill);
-const flameLight=new THREE.PointLight('#ffb062',7,5,2);flameLight.position.set(.15,.8,.6);scene.add(flameLight);
+const flameLight=new THREE.PointLight('#ffb062',0,5,2);flameLight.position.set(.15,.8,.6);scene.add(flameLight);
 const tentLight=new THREE.PointLight('#ffd59b',11,7,2);tentLight.position.set(9.2,1.5,-4.6);scene.add(tentLight);
 
 async function init(){
@@ -277,9 +371,9 @@ async function init(){
     resizeObserver=new ResizeObserver(resize);resizeObserver.observe(stage);view('main');setMotion(moving);
     const draco=new DRACOLoader().setDecoderPath('/draco/').setWorkerLimit(2);
     const loader=new GLTFLoader().setDRACOLoader(draco);
-    const turfAssets=Promise.all([
+    const loadTurf=()=>Promise.all([
       loader.loadAsync(new URL('./turf-patch.glb',import.meta.url).href),
-      fetch(new URL('./turf-instances.bin',import.meta.url),{signal:listeners.signal,priority:'low'}).then(response=>{
+      fetch(embedded?new URL('./turf-mobile.bin',import.meta.url):new URL('./turf-instances.bin',import.meta.url),{signal:listeners.signal,priority:'low'}).then(response=>{
         if(!response.ok)throw new Error(`Turf HTTP ${response.status}`);
         return response.arrayBuffer();
       }),
@@ -288,8 +382,35 @@ async function init(){
         return atlas;
       }),
     ]);
-    void turfAssets.catch(()=>{});
-    const gltf=await loader.loadAsync(new URL('./forest-camp-web.glb',import.meta.url).href,event=>{if(event.total)status.textContent=event.loaded===event.total?'模型已下载，正在准备材质…':`正在载入 3D 营地 · ${Math.round(event.loaded/event.total*100)}%`;}).finally(()=>draco.dispose());
+
+    let entry;
+    function releaseEntry(){
+      if(!entry)return;
+      scene.remove(entry);
+      const resources=new Set();
+      entry.traverse(mesh=>{
+        if(!mesh.isMesh)return;
+        resources.add(mesh.geometry);
+        for(const material of [].concat(mesh.material)){
+          resources.add(material);
+          for(const value of Object.values(material))if(value?.isTexture)resources.add(value);
+        }
+      });
+      for(const resource of resources)resource.dispose();
+      entry=undefined;
+    }
+    if(sceneBridge.embedded){
+      try{
+        entry=(await loader.loadAsync(new URL('./forest-entry.glb',import.meta.url).href)).scene;
+        if(disposed){releaseEntry();draco.dispose();return;}
+        const backdrop=entry.children.find(node=>node.userData.is_distant_backdrop);
+        if(backdrop)entry.add(new THREE.Mesh(createRearBackdropGeometry(),backdrop.material));
+        scene.add(entry);view('companion');
+        renderer.render(scene,camera);fallback.hidden=true;sceneBridge.ready();
+        listeners.signal.addEventListener('abort',releaseEntry,{once:true});
+      }catch(error){releaseEntry();console.warn('Camp entry unavailable',error);}
+    }
+    const gltf=await loader.loadAsync((embedded&&stage.clientWidth<=768?new URL('./forest-camp-mobile.glb',import.meta.url):new URL('./forest-camp-web.glb',import.meta.url)).href,event=>{if(event.total)status.textContent=event.loaded===event.total?'模型已下载，正在准备材质…':`正在载入 3D 营地 · ${Math.round(event.loaded/event.total*100)}%`;}).catch(error=>{draco.dispose();throw error;});
     if(disposed)return;
     model=gltf.scene;scene.add(model);model.updateMatrixWorld(true);
     model.traverse(object=>{
@@ -316,15 +437,69 @@ async function init(){
       }
       safety.add(object,data);
       shader(object,data);
+      if(data.component?.startsWith('03 |')){
+        fireTargets.push(object);
+        if(data.motion_role==='flame'){flames.push(object);object.visible=false;}
+        if(/^Ember/i.test(object.name)){embers.push(object);object.visible=false;}
+      }
       if(/^(01|02|03) \|/.test(data.component||''))heroMeshes.push(object);
     });
-    status.textContent='正在铺满草坪…';addContinuousTurf(...await turfAssets);
+    safety.constrain();renderer.shadowMap.needsUpdate=true;ready=true;fallback.hidden=true;stage.dataset.ready='true';stage.dataset.heroMeshes=String(heroMeshes.length);stage.dataset.backdrops='360';stage.dataset.backdropSource='original';
+    if(entry)releaseEntry();
+    else if(sceneBridge.embedded){view('companion');sceneBridge.ready();}
+    updateStatus();request();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    if(disposed){draco.dispose();return;}
+    try{
+      const turf=await loadTurf();
+      if(!disposed){await addContinuousTurf(...turf);if(disposed)return;renderer.shadowMap.needsUpdate=true;request();}
+    }catch(error){if(!disposed)console.warn('Camp turf unavailable',error);}
+    finally{draco.dispose();}
     if(disposed)return;
     if(embedded){
       const {x,z}=campSignPosition;
       const sample=meadow?.height??createGroundSampler(sourceTerrain?[sourceTerrain]:[],30);
       campSign=createForestCampSign(sample(x,z)??0,camera);
       scene.add(campSign.root);
+      void new GLTFLoader().loadAsync(new URL('./travel-parrot.glb',import.meta.url).href).then(({scene:bird})=>{
+        const perched=createPerchedParrot(bird,text=>{
+          clearTimeout(noticeTimer);
+          propNotice.textContent=text;propNotice.hidden=false;
+          noticeTimer=setTimeout(hidePropNotice,3200);
+          if(window.speechSynthesis && window.SpeechSynthesisUtterance){
+            const voice=new SpeechSynthesisUtterance(text);
+            voice.lang='zh-CN';
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(voice);
+          }
+        });
+        if(disposed){perched.dispose();return;}
+        bird.scale.setScalar(.41);
+        bird.position.set(-.34,2.042,.012);
+        campSign.root.localToWorld(bird.position);
+        bird.rotation.y=campSign.root.rotation.y-.22;
+        scene.add(bird);parrot=perched;request();
+      }).catch(error=>console.warn('Camp parrot unavailable',error));
+      stage.dataset.campfire='off';
+      const props=[
+        [new URL('./bamboo-chime.glb',import.meta.url),-.98,1.66,'chime'],
+        [new URL('./brass-compass.glb',import.meta.url),3.72,-.46,'compass'],
+      ];
+      await Promise.all(props.map(async ([url,px,pz,activity])=>{
+        const model=await new GLTFLoader().loadAsync(url.href).catch(error=>console.warn('Camp prop unavailable',activity,error));
+        if(!model)return;
+        const root=model.scene;
+        root.userData.forestActivity=activity;
+        root.traverse(node=>{
+          if(!node.isMesh)return;
+          const mats=Array.isArray(node.material)?node.material:[node.material];
+          if(disposed){node.geometry.dispose();mats.forEach(m=>m.dispose());return;}
+          geometries.add(node.geometry);mats.forEach(m=>ownedMaterials.add(m));node.receiveShadow=true;
+        });
+        if(disposed)return;
+        root.position.set(px,sample(px,pz)??0,pz);scene.add(root);root.updateMatrixWorld(true);propRoots.push(root);
+      }));
+      if(disposed)return;
     }
     try{
       const footRay=new THREE.Raycaster(new THREE.Vector3(2.6,30,1.8),new THREE.Vector3(0,-1,0));
@@ -348,12 +523,13 @@ async function init(){
           if(box.max.y>(sampleTerrain(center.x,center.z)??box.max.y)+.2)rockBoxes.push(box);
         }
         const roots=[...terrain,...bridgePlanks];
-        const targets=[...roots,...obstacles,...shoreRocks,...water];
+        for(const prop of propRoots)boxes.push(new THREE.Box3().setFromObject(prop));
+        const targets=[...propRoots,...roots,...obstacles,...shoreRocks,...water];
         const x=5.0,z=.28;
         journal=createScenicJournal({
           theme:'forest',scene,watch:screenWatch,position:new THREE.Vector3(x,sampleTerrain(x,z)??0,z),
           camera:new THREE.Vector3(...states.companion.position),reducedMotion:preference,wake:request,
-          onOpen:sceneBridge.openDiary,onFocus:sceneBridge.workbenchFocus,
+          onOpen:sceneBridge.openDiary,onCalendarOpen:sceneBridge.openCalendar,onFocus:sceneBridge.workbenchFocus,
         });
         boxes.push(journal.bounds);
         targets.push(journal.root);
@@ -388,8 +564,17 @@ async function init(){
           if(startBank*endBank>=0||Math.min(from.x,to.x)>waterBounds.max.x||Math.max(from.x,to.x)<waterBounds.min.x)return [];
           return [entry(startBank),entry(endBank)];
         }
-        dogTravel=createCompanionTravel(dog.root,{scene,accepts,speed:1.8,floorOffset:.012,markerColor:'#eac280',markerRadius:.23,markerLift:.08,faceOnArrival:()=>camera.position,
+        dogTravel=createCompanionTravel(dog.root,{scene,accepts,speed:1.8,floorOffset:.012,markerColor:'#eac280',markerRadius:.23,markerLift:.08,faceOnArrival:()=>warming?hearth:camera.position,
           heightAt,waypoints});
+        approachFire=()=>{
+          const spots=[];
+          for(const radius of [1.6,1.95,2.2])for(let i=0;i<16;i++){
+            const a=i*Math.PI/8,x=hearth.x+radius*Math.cos(a),z=hearth.z+radius*Math.sin(a),y=heightAt(x,z);
+            if(y!==undefined&&accepts(x,z))spots.push(new THREE.Vector3(x,y,z));
+          }
+          spots.sort((a,b)=>Math.abs(a.distanceTo(hearth)-1.6)-Math.abs(b.distanceTo(hearth)-1.6)||a.distanceToSquared(dog.root.position)-b.distanceToSquared(dog.root.position));
+          return spots.some(point=>dogTravel.goTo(point));
+        };
         walkHit=ray=>pickWalkTarget(ray,targets,{roots,minUp:.68,
           accepts:point=>accepts(point.x,point.z)&&heightAt(point.x,point.z)!==undefined});
         stage.addEventListener('ambient-screens',()=>{
@@ -401,8 +586,6 @@ async function init(){
       stage.dataset.companionDog='ready';
       if(greetButton)greetButton.disabled=false;
     }catch(error){if(!disposed){console.warn('Camp dog unavailable',error);stage.dataset.companionDog='error';}}
-    safety.constrain();renderer.shadowMap.needsUpdate=true;ready=true;fallback.hidden=true;stage.dataset.ready='true';stage.dataset.heroMeshes=String(heroMeshes.length);stage.dataset.backdrops='360';stage.dataset.backdropSource='original';
-    if(sceneBridge.embedded){view('companion');if(dog)sceneBridge.ready();else sceneBridge.error();}
     if(screenWatch&&dog){
       const {x,z}=SHADOW_STAGE_POSITION;
       const ray=new THREE.Raycaster(new THREE.Vector3(x,30,z),new THREE.Vector3(0,-1,0));
@@ -417,8 +600,8 @@ async function init(){
 }
 listen(window,'pagehide',()=>{
   disposed=true;listeners.abort();if(frameId!==null)cancelAnimationFrame(frameId);resizeObserver?.disconnect();controls?.dispose();
-  screenWatch?.dispose();sceneBridge.dispose();journal?.dispose();dogTravel?.dispose();dog?.dispose();if(shadowCabinet)disposeShadowStage(shadowCabinet);
-  campSign?.dispose();
+  footprints.dispose();screenWatch?.dispose();sceneBridge.dispose();journal?.dispose();dogTravel?.dispose();dog?.dispose();if(shadowCabinet)disposeShadowStage(shadowCabinet);
+  parrot?.dispose();campSign?.dispose();
   geometries.forEach(g=>g.dispose());ownedMaterials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());renderer?.dispose();
 });
 init();

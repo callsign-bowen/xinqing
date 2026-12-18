@@ -1,5 +1,3 @@
-import { playDiaryPageSound } from './diarySound'
-
 const COVER = new URL('../../assets/diary/tissue-cover-v1.png', import.meta.url).href
 
 function reduced() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches }
@@ -44,7 +42,6 @@ async function play(el: HTMLElement, frames: Keyframe[], duration: number) {
 /** The real content is rendered once; the temporary leaf is inert and is always removed. */
 export async function openDiary(parent: HTMLElement, render: () => void) {
   const cover = parent.querySelector('.diary-cover-button') as HTMLElement | null
-  if (cover) playDiaryPageSound('cover')
   if (!cover || reduced() || !cover.animate) { render(); return }
   const from = cover.getBoundingClientRect()
   render()
@@ -63,7 +60,6 @@ export async function openDiary(parent: HTMLElement, render: () => void) {
 
 export async function closeDiary(parent: HTMLElement, render: () => void) {
   const spread = parent.querySelector('.diary-spread') as HTMLElement | null
-  if (spread) playDiaryPageSound('cover')
   if (!spread || reduced() || !spread.animate) { render(); return }
   const from = spread.getBoundingClientRect()
   const host = layer(from), page = leaf(host, artwork(), lining(), true)
@@ -84,7 +80,6 @@ export async function closeDiary(parent: HTMLElement, render: () => void) {
 
 export async function turnDiary(parent: HTMLElement, render: () => void, direction: 'previous' | 'next') {
   const old = parent.querySelector('.diary-spread') as HTMLElement | null
-  if (old) playDiaryPageSound()
   if (!old || reduced() || !old.animate) { render(); return }
   const previous = direction === 'previous'
   const front = snapshot(old), scroll = old.querySelector<HTMLElement>('.diary-page')?.scrollTop || 0

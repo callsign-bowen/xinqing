@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { block, CALENDAR_TURN, deskCalendar } from './lunarWorkbench';
+import { block, deskCalendar } from './lunarWorkbench';
 import type { createScreenWatch } from './screenWatch';
 
 type Theme = 'ocean' | 'forest';
@@ -100,9 +100,9 @@ function book(parent: THREE.Group, theme: Theme) {
 
 export function createScenicJournal(options: {
   theme: Theme; scene: THREE.Scene; watch: Watch; position: THREE.Vector3; camera: THREE.Vector3;
-  reducedMotion: MediaQueryList; wake(): void; onOpen(): void; onFocus(active: boolean): void;
+  reducedMotion: MediaQueryList; wake(): void; onOpen(): void; onCalendarOpen(): void; onFocus(active: boolean): void;
 }) {
-  const { theme, scene, watch, reducedMotion, wake, onOpen, onFocus } = options;
+  const { theme, scene, watch, reducedMotion, wake, onOpen, onCalendarOpen, onFocus } = options;
   const ocean = theme === 'ocean';
   const root = new THREE.Group();
   root.name = ocean ? 'Shell journal and tide calendar' : 'Camp journal and wooden calendar';
@@ -162,8 +162,8 @@ export function createScenicJournal(options: {
   const bounds = new THREE.Box3().setFromObject(root);
   let baseFocused = false;
   let diaryFocused = false;
+  let calendarFocused = false;
   let diaryStart: number | undefined;
-  let turn: { start: number; direction: 1 | -1 } | undefined;
 
   function pose(group: THREE.Object3D, target: THREE.Vector3, position: THREE.Vector3) {
     group.localToWorld(target);
@@ -190,9 +190,10 @@ export function createScenicJournal(options: {
     if (shellLid) shellLid.rotation.x = 0;
   }
   function leave(): boolean {
-    if (!baseFocused && !diaryFocused) return false;
+    if (!baseFocused && !diaryFocused && !calendarFocused) return false;
     resetDiary();
     baseFocused = false;
+    calendarFocused = false;
     watch.leave();
     onFocus(false);
     wake();
@@ -206,7 +207,7 @@ export function createScenicJournal(options: {
     } else leave();
   }
   function acceptsTap(): boolean {
-    return !watch.active || (baseFocused && !diaryFocused && watch.focusArrived);
+    return !watch.active || ((baseFocused || diaryFocused || calendarFocused) && watch.focusArrived);
   }
   function hitAt(ray: THREE.Raycaster) {
     return ray.ray.intersectsBox(bounds) ? ray.intersectObject(root, true)
@@ -218,27 +219,23 @@ export function createScenicJournal(options: {
     }
     return false;
   }
-  function turnPage(direction: 1 | -1): void {
-    if (turn) return;
-    calendar.beginTurn(direction);
-    turn = { start: performance.now(), direction };
-    wake();
-  }
   return {
     root, bounds, closeDiary, leave,
     get acceptsTap() { return acceptsTap(); },
     pointsAt(ray: THREE.Raycaster): boolean {
       if (!acceptsTap()) return false;
       const hit = hitAt(ray);
-      return Boolean(calendar.directionAt(hit) || belongsTo(hit?.object, diary) || (!watch.active && belongsTo(hit?.object, base)));
+      return Boolean(belongsTo(hit?.object, calendar.stand) || belongsTo(hit?.object, diary) || (!watch.active && belongsTo(hit?.object, base)));
     },
     tap(ray: THREE.Raycaster): boolean {
       if (!acceptsTap()) return false;
       const hit = hitAt(ray);
-      if (!hit) return false;
-      const direction = calendar.directionAt(hit);
-      if (direction) turnPage(direction);
-      else if (belongsTo(hit.object, diary)) {
+      if (!hit) return leave();
+      if (diaryFocused || calendarFocused) return true;
+      if (belongsTo(hit.object, calendar.stand)) {
+        calendarFocused = baseFocused ? watch.refocus(calendar.focusPose, onCalendarOpen) : watch.focus(calendar.focusPose, onCalendarOpen);
+        if (calendarFocused) { onFocus(true); wake(); }
+      } else if (belongsTo(hit.object, diary)) {
         const onArrival = () => { diaryStart = performance.now(); };
         diaryFocused = baseFocused ? watch.refocus(diaryPose, onArrival) : watch.focus(diaryPose, onArrival);
         if (diaryFocused) { onFocus(true); wake(); }
@@ -250,7 +247,7 @@ export function createScenicJournal(options: {
       return true;
     },
     update(now: number): boolean {
-      const animating = diaryStart !== undefined || turn !== undefined;
+      const animating = diaryStart !== undefined;
       const progress = (start: number, duration: number) => reducedMotion.matches ? 1 : THREE.MathUtils.clamp((now - start) / duration, 0, 1);
       const ease = (p: number) => p * p * (3 - 2 * p);
       if (diaryStart !== undefined) {
@@ -259,12 +256,6 @@ export function createScenicJournal(options: {
         if (notebook.clasp) notebook.clasp.rotation.z = -1.46 * ease(Math.min(1, t / .31));
         notebook.hinge.rotation.z = Math.PI * .82 * ease(Math.max(0, (t - .32) / .68));
         if (t === 1) { diaryStart = undefined; onOpen(); }
-      }
-      if (turn) {
-        const t = progress(turn.start, ocean ? 920 : 760);
-        const p = ease(t);
-        calendar.turn.rotation.x = CALENDAR_TURN * (turn.direction > 0 ? p : 1 - p);
-        if (t === 1) { calendar.finishTurn(turn.direction); turn = undefined; }
       }
       return animating;
     },

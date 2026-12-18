@@ -17,7 +17,7 @@ export async function createOceanAmbientViewport(host:HTMLElement,surface:HTMLEl
     });
     viewport.pause();
     return {resume(){surface.style.touchAction='none';viewport.resume();},pause(){surface.style.touchAction=touch;viewport.pause();},
-      dispose(){surface.style.touchAction=touch;restoreTab();viewport.dispose();child.remove();},resetView:viewport.reset,greet:viewport.greet,
+      dispose(){surface.style.touchAction=touch;restoreTab();viewport.dispose();child.remove();},captureLunarFootprint:viewport.captureLunarFootprint,setLunarGroundMarkers:viewport.setLunarGroundMarkers,setFollowing:viewport.setFollowing,resetView:viewport.reset,greet:viewport.greet,
       setChatMood:viewport.setChatMood,leaveScreen:viewport.leaveScreen,closeWorkbenchDiary:viewport.closeWorkbenchDiary,reactToReply:()=>viewport.setChatMood('talk'),greetDog:()=>false,talkDog:()=>false};
   }catch(error){restoreTab();child.remove();throw error;}
 }

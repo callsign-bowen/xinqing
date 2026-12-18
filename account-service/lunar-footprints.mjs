@@ -14,22 +14,25 @@ export function createLunarFootprintStore(db) {
   if (!db.prepare('PRAGMA table_info(lunar_footprints)').all().some(column => column.name === 'published')) {
     db.exec('ALTER TABLE lunar_footprints ADD COLUMN published INTEGER NOT NULL DEFAULT 0')
   }
+  if (!db.prepare('PRAGMA table_info(lunar_footprints)').all().some(column => column.name === 'scene')) {
+    db.exec("ALTER TABLE lunar_footprints ADD COLUMN scene TEXT NOT NULL DEFAULT 'lunar'")
+  }
   const write = db.prepare(`
-    INSERT INTO lunar_footprints (user_id, request_id, area, x, y, z, note, published)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, request_id) DO UPDATE SET note = excluded.note
+    INSERT INTO lunar_footprints (user_id, request_id, area, x, y, z, note, published, scene)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, request_id) DO UPDATE SET note = excluded.note
     RETURNING id, area, x, y, z
   `)
-  const own = db.prepare('SELECT id, area, x, y, z, note FROM lunar_footprints WHERE user_id = ? ORDER BY id')
-  const others = db.prepare('SELECT id, area, x, y, z FROM lunar_footprints WHERE user_id <> ? ORDER BY random() LIMIT 10')
+  const own = db.prepare('SELECT id, area, x, y, z, note FROM lunar_footprints WHERE user_id = ? AND scene = ? ORDER BY id')
+  const others = db.prepare('SELECT id, area, x, y, z FROM lunar_footprints WHERE user_id <> ? AND scene = ? ORDER BY random() LIMIT 10')
   const find = db.prepare('SELECT id, user_id, note, published FROM lunar_footprints WHERE id = ?')
   const publish = db.prepare('UPDATE lunar_footprints SET published = 1 WHERE id = ? AND user_id = ?')
 
   return {
-    save(userId, { requestId, area, x, y, z, note, published }) {
-      return write.get(userId, requestId, area, x, y, z, note, Number(published))
+    save(userId, { requestId, area, x, y, z, note, published, scene = 'lunar' }) {
+      return write.get(userId, requestId, area, x, y, z, note, Number(published), scene)
     },
-    list(userId, ownOnly) {
-      return { own: own.all(userId), others: ownOnly ? [] : others.all(userId) }
+    list(userId, ownOnly, scene = 'lunar') {
+      return { own: own.all(userId, scene), others: ownOnly ? [] : others.all(userId, scene) }
     },
     card(userId, id) {
       const footprint = find.get(id)

@@ -21,15 +21,15 @@ export const historyFeature = {
           historyEntry.id = "history-entry";
           historyEntry.className = "history-entry";
           historyEntry.type = "button";
-          historyEntry.setAttribute("aria-label", "打开日记本");
-          historyEntry.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4H20V20H4V4Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="14" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg><span>日记本</span>';
+          historyEntry.setAttribute("aria-label", "打开手账日记");
+          historyEntry.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4H20V20H4V4Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="14" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg><span>手账日记</span>';
           emotionCardTop.appendChild(historyEntry);
 
           const modal = document.createElement("div");
           modal.id = "history-modal";
           modal.className = "history-modal";
           modal.setAttribute("aria-hidden", "true");
-          modal.innerHTML = '<div class="history-panel" role="dialog" aria-modal="true" aria-labelledby="history-title"><div class="history-header"><h2 class="history-title" id="history-title">日记本</h2><button class="history-close" type="button" aria-label="关闭">×</button></div><div class="history-list"></div></div>';
+          modal.innerHTML = '<div class="history-panel" role="dialog" aria-modal="true" aria-labelledby="history-title"><div class="history-header"><h2 class="history-title" id="history-title">手账日记</h2><button class="history-close" type="button" aria-label="关闭">×</button></div><div class="history-list"></div></div>';
           document.body.appendChild(modal);
           const historyList = modal.querySelector(".history-list");
 

@@ -8,7 +8,11 @@ interface EmbeddedOptions {
   camera: THREE.Camera;
   character(): THREE.Object3D | undefined;
   height: number;
+  zoom?(ratio: number): void;
   rotate(dx: number, dy: number): void;
+  captureFootprint?(id: string): void;
+  setMarkers?(markers: import('../../web/kernel/api').LunarGroundFootprint[]): void;
+  setFollowing?(enabled: boolean): void;
   reset(): void;
   greet(): void;
   touch?(ray: THREE.Raycaster): boolean;
@@ -17,6 +21,7 @@ interface EmbeddedOptions {
   screenTap?(ray: THREE.Raycaster): boolean;
   leaveScreen?(): void;
   closeDiary?(): void;
+  setCampfire?(lit: boolean): void;
   lightCampSign?(value: boolean): void;
   chat?(mood: ChatMood): void;
   active(value: boolean): void;
@@ -31,7 +36,7 @@ export function createEmbeddedSceneBridge(options: EmbeddedOptions) {
     if (embedded) window.parent.postMessage({ type: `nuo-scene:${type}`, ...detail }, location.origin);
   };
   if (embedded && options.screenHost) {
-    for (const type of ['screens', 'screen-enter', 'screen-watch', 'screen-rect', 'screen-leave'] as const) {
+    for (const type of ['screens', 'screen-enter', 'screen-watch', 'screen-rect', 'screen-leave', 'footprint-position', 'ground-footprint'] as const) {
       options.screenHost.addEventListener(`ambient-${type}`, event => send(type, { detail: (event as CustomEvent).detail }), { signal: lifetime.signal });
     }
   }
@@ -39,12 +44,17 @@ export function createEmbeddedSceneBridge(options: EmbeddedOptions) {
     if (event.origin !== location.origin || event.source !== window.parent || event.data?.type !== 'nuo-scene:command') return;
     const data = event.data;
     if (data.command === 'active') options.active(data.value === true);
+    if (data.command === 'footprint-capture') options.captureFootprint?.(data.id);
+    if (data.command === 'footprint-markers') options.setMarkers?.(data.markers);
+    if (data.command === 'follow') options.setFollowing?.(data.value === true);
     if (data.command === 'reset') options.reset();
     if (data.command === 'greet') options.greet();
     if (data.command === 'leave-screen') options.leaveScreen?.();
     if (data.command === 'close-diary') options.closeDiary?.();
+    if (data.command === 'campfire-set' && typeof data.lit === 'boolean') options.setCampfire?.(data.lit);
     if (data.command === 'camp-sign-lit') options.lightCampSign?.(data.value === true);
     if (data.command === 'chat' && (data.value === 'idle' || data.value === 'listen' || data.value === 'think' || data.value === 'talk')) options.chat?.(data.value);
+    if (data.command === 'zoom' && Number.isFinite(data.ratio) && data.ratio > 0) options.zoom?.(data.ratio);
     if (data.command === 'rotate' && Number.isFinite(data.dx) && Number.isFinite(data.dy)) options.rotate(THREE.MathUtils.clamp(data.dx,-1,1),THREE.MathUtils.clamp(data.dy,-1,1));
     if (data.command === 'tap' && Number.isFinite(data.x) && Number.isFinite(data.y) && Math.abs(data.x) <= 1 && Math.abs(data.y) <= 1) {
       const ray = new THREE.Raycaster(); options.camera.updateMatrixWorld(true);
@@ -62,7 +72,10 @@ export function createEmbeddedSceneBridge(options: EmbeddedOptions) {
     embedded,
     ready() { send('ready'); },
     openDiary() { send('open-diary'); },
+    openCalendar() { send('open-calendar'); },
+    openForestActivity(activity: 'chime' | 'compass') { send('forest-activity', { activity }); },
     campSignAnchor(point: { x: number; y: number; visible: boolean }) { send('camp-sign-anchor', point); },
+    campfirePrompt(lit:boolean,x:number,y:number) { send('campfire-prompt',{lit,x,y}); },
     campSignTap() { send('camp-sign-toggle'); },
     dismissCampSign() { send('camp-sign-dismiss'); },
     workbenchFocus(value: boolean) { send('workbench-focus', { value }); },

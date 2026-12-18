@@ -22,12 +22,11 @@ export function createLunarWorkerViewport(host: HTMLElement, signal: AbortSignal
   const resize = () => send({ type: 'resize', size: dimensions() })
   const observer = new ResizeObserver(resize)
   let active = false
-  let pointer: number | undefined
+  const pointers = new Set<number>()
 
   function releasePointer() {
-    const previous = pointer
-    pointer = undefined
-    if (previous !== undefined && host.hasPointerCapture(previous)) host.releasePointerCapture(previous)
+    for (const id of pointers) if (host.hasPointerCapture(id)) host.releasePointerCapture(id)
+    pointers.clear()
   }
   function dispose() {
     if (life.signal.aborted) return
@@ -54,7 +53,7 @@ export function createLunarWorkerViewport(host: HTMLElement, signal: AbortSignal
   reducedMotion.addEventListener('change', resize, listener)
 
   function sendPointer(event: PointerEvent) {
-    if (!active || pointer !== event.pointerId) return
+    if (!active || !pointers.has(event.pointerId)) return
     const rect = host.getBoundingClientRect()
     send({ type: 'pointer', pointer: {
       type: event.type, pointerId: event.pointerId, clientX: event.clientX - rect.left, clientY: event.clientY - rect.top,
@@ -62,17 +61,18 @@ export function createLunarWorkerViewport(host: HTMLElement, signal: AbortSignal
     } })
   }
   host.addEventListener('pointerdown', event => {
-    if (!active || pointer !== undefined || event.target !== host || !event.isPrimary || event.button !== 0) return
-    pointer = event.pointerId
-    try { host.setPointerCapture(pointer) } catch { /* Drag can continue while inside the scene. */ }
+    if (!active || event.target !== host || (!event.isPrimary && (event.pointerType !== 'touch' || !pointers.size)) || event.button !== 0) return
+    pointers.add(event.pointerId)
+    try { host.setPointerCapture(event.pointerId) } catch { /* Drag can continue while inside the scene. */ }
     sendPointer(event)
   }, listener)
   host.addEventListener('pointermove', sendPointer, listener)
   for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
     host.addEventListener(eventName, event => {
-      if (event.pointerId !== pointer) return
+      if (!pointers.has(event.pointerId)) return
       sendPointer(event)
-      releasePointer()
+      pointers.delete(event.pointerId)
+      if (host.hasPointerCapture(event.pointerId)) host.releasePointerCapture(event.pointerId)
     }, listener)
   }
   host.addEventListener('keydown', event => {
@@ -92,6 +92,7 @@ export function createLunarWorkerViewport(host: HTMLElement, signal: AbortSignal
   catch (error) { dispose(); throw error }
 
   return {
+    confirmFrame(token) { send({ type: 'confirm-frame', token }) },
     resume() {
       if (active) return
       active = true
@@ -112,6 +113,7 @@ export function createLunarWorkerViewport(host: HTMLElement, signal: AbortSignal
     closeWorkbenchDiary: () => send({ type: 'close-diary' }),
     focusWorkbench: item => send({ type: 'focus-workbench', item }),
     setRocketProjection: active => send({ type: 'rocket-projection', active }),
+    setFollowing: active => send({ type: 'following', active }),
     setExploring: active => send({ type: 'exploration', active }),
     approachGuide: () => send({ type: 'approach-guide' }),
     enterLunarBase: () => send({ type: 'enter-base' }),

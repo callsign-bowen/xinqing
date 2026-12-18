@@ -39,10 +39,10 @@ function waitForActive(signal: AbortSignal): Promise<void> {
 }
 
 const sceneEvents = [
-  'ambient-first-frame', 'ambient-companion-ready', 'ambient-companion-error',
-  'ambient-screens', 'ambient-screen-watch', 'ambient-screen-rect', 'ambient-screen-leave',
-  'ambient-character-activate', 'ambient-workbench-diary', 'ambient-workbench-focus',
-  'ambient-rocket-anchor', 'ambient-rocket-toggle', 'ambient-rocket-dismiss', 'ambient-calendar-emotions', 'ambient-workbench-anchors',
+  'ambient-frame-confirmed', 'ambient-assets-ready', 'ambient-first-frame', 'ambient-companion-ready', 'ambient-companion-error',
+  'ambient-screens', 'ambient-screen-enter', 'ambient-screen-watch', 'ambient-screen-rect', 'ambient-screen-leave',
+  'ambient-character-activate', 'ambient-character-poke', 'ambient-workbench-diary', 'ambient-workbench-focus',
+  'ambient-rocket-anchor', 'ambient-rocket-toggle', 'ambient-rocket-dismiss', 'ambient-open-calendar', 'ambient-workbench-anchors',
   'ambient-exploration', 'ambient-exploration-blocked', 'ambient-exploration-moving',
   'ambient-base-anchor', 'ambient-base-state', 'ambient-base-error', 'ambient-base-overview', 'ambient-map-landmarks',
   'ambient-hub-room-locked',
@@ -84,6 +84,7 @@ scope.addEventListener('message', ({ data }: MessageEvent<LunarCommand>) => {
         viewport?.resume()
       } else viewport?.pause()
       break
+    case 'confirm-frame': viewport?.confirmFrame?.(data.token); break
     case 'resize':
       size = data.size
       surface.dispatchEvent(new Event('scene-resize'))
@@ -107,6 +108,7 @@ scope.addEventListener('message', ({ data }: MessageEvent<LunarCommand>) => {
     case 'close-diary': viewport?.closeWorkbenchDiary?.(); break
     case 'focus-workbench': if (active) viewport?.focusWorkbench?.(data.item); break
     case 'rocket-projection': viewport?.setRocketProjection?.(data.active); break
+    case 'following': viewport?.setFollowing?.(data.active); break
     case 'exploration': viewport?.setExploring?.(data.active); break
     case 'approach-guide': viewport?.approachGuide?.(); break
     case 'enter-base': viewport?.enterLunarBase?.(); break

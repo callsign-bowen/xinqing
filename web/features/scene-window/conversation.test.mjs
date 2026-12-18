@@ -9,7 +9,8 @@ test('最近一条对话在等待期间保留用户消息，收到正文后替�
   assert.equal(latestSceneMessage([...prior, { kind: 'error', text: '连接超时' }]), user)
   const reply = { kind: 'assistant', text: '我陪你一起等。'.repeat(40) }
   assert.equal(latestSceneMessage([...prior, reply]), reply)
-  assert.equal(latestSceneMessage([{ kind: 'scene-invitation', text: '点一下场景。' }, { kind: 'assistant', text: ' ' }]), undefined)
+  const invitation = { kind: 'scene-invitation', text: '想一起去月面坐坐吗？' }
+  assert.equal(latestSceneMessage([...prior, invitation, { kind: 'assistant', text: ' ' }]), invitation)
 })
 
 test('发送新消息后不把上轮回复冒充成本轮回应', () => {
@@ -54,6 +55,28 @@ test('人物锚点拒绝无效坐标，处理出画情况', () => {
   for (const value of [null, {}, { x: NaN, y: .5 }, { x: 0, y: Infinity }, { x: '0.5', y: .5 }]) assert.equal(sceneAnchor(value), undefined)
   assert.deepEqual(sceneAnchor({ x: -3, y: 4, visible: false }), { x: 0, y: 1, visible: false })
   assert.deepEqual(sceneAnchor({ x: .3, y: .6, visible: true }), { x: .3, y: .6, visible: true })
+})
+
+test('视口、字号和镜头变化时，月面气泡与人物投影之间留有间距', () => {
+  const widths = [280,320,344,360,375,390,393,412,430,480,540,600,680,744,768,800,820,834,912,1024,1280,1366]
+  for (const width of widths) for (const height of [320,390,480,568,740,844,1024,1366]) {
+    for (const inset of [14,48]) for (const keyboard of [0,140]) for (const fontScale of [1,1.5]) {
+      const area = {left:inset,right:width-inset,top:64,bottom:height-keyboard-68}
+      const bubble = {width:Math.min(320*fontScale,width*.78,area.right-area.left),height:96*fontScale}
+      for (const center of [.15,.5,.85]) {
+        const model = {left:width*(center-.12),right:width*(center+.12),top:height*.42,bottom:height*.88}
+        const p = placeSceneSpeech({x:width*center,y:model.top},area,bubble,undefined,true,model)
+        const fits = bubble.height <= area.bottom-area.top && (model.top-area.top >= bubble.height+32 ||
+          model.left-area.left >= bubble.width+39 || area.right-model.right >= bubble.width+39 ||
+          area.bottom-model.bottom >= bubble.height+25)
+        assert.equal(Boolean(p),fits)
+        if (!p) continue
+        assert.ok(p.x >= area.left && p.x+bubble.width <= area.right+.001 && p.y >= area.top && p.y+bubble.height <= area.bottom+.001)
+        assert.ok(p.x+bubble.width <= model.left-25 || p.x >= model.right+25 ||
+          p.y+bubble.height <= model.top-25 || p.y >= model.bottom+25)
+      }
+    }
+  }
 })
 
 test('气泡跟随人物，原来的一侧放不下才切到另一侧', () => {

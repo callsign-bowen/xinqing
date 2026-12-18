@@ -51,9 +51,6 @@
   "publicAssets": [
     "models/lunar-camp.glb",
     "models/lunar-astronaut-supplied.glb",
-    "models/quiet-window.glb",
-    "models/quiet-window-rear.glb",
-    "models/window-kitten-rebound.glb",
     "models/scene-dog-greeting.glb",
     "models/nuo-bedroom.glb",
     "models/nuo-companion-rigged.glb",

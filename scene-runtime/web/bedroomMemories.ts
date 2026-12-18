@@ -29,32 +29,32 @@ export function createBedroomMemories(hooks:Hooks) {
   function renderLibrary(){
     hooks.body.replaceChildren();
     hooks.body.append(node('p','','每一本书，留给生活里不同的片刻。点开封面，就能读或写。'));
-    if(state.notebooks.length)hooks.body.append(button(managing?'完成管理':'管理日记本',()=>{managing=!managing;renderLibrary();},'memory-link'));
+    if(state.notebooks.length)hooks.body.append(button(managing?'完成管理':'管理手账日记',()=>{managing=!managing;renderLibrary();},'memory-link'));
     const shelf=node('div','memory-library');
     state.notebooks.forEach(book=>{
-      const cover=button('',()=>readBook(book.id),'memory-cover');cover.style.setProperty('--book-color',book.color);cover.setAttribute('aria-label',`打开日记本：${book.title}`);
+      const cover=button('',()=>readBook(book.id),'memory-cover');cover.style.setProperty('--book-color',book.color);cover.setAttribute('aria-label',`打开手账日记：${book.title}`);
       cover.append(node('span','memory-cover-rule'),node('strong','',book.title),node('small','',pageCount(book.id)?`${pageCount(book.id)} 篇日记`:'还在等第一篇'));
       const item=node('div','memory-library-item');item.append(cover);
       if(managing)item.append(button(`删除《${book.title}》`,()=>confirmDelete(book.id),'memory-delete-book'));
       shelf.append(item);
     });hooks.body.append(shelf);
-    if(!state.notebooks.length)hooks.body.append(node('p','memory-empty','书架现在空着，可以添一本新日记本，重新开始记录。'));
-    if(state.notebooks.length<12)hooks.body.append(button('＋ 添一本新日记本',newNotebook,'bedroom-secondary'));
+    if(!state.notebooks.length)hooks.body.append(node('p','memory-empty','书架现在空着，可以添一本新手账日记，重新开始记录。'));
+    if(state.notebooks.length<12)hooks.body.append(button('＋ 添一本新手账日记',newNotebook,'bedroom-secondary'));
     hooks.body.append(node('p','bedroom-small','照片与文字仅存于此浏览器。清理网站数据会删除这些回忆，重要内容请保留原件。'));
   }
   function confirmDelete(id:string){
     const book=state.notebooks.find(b=>b.id===id);if(!book)return;
-    show('删除日记本');hooks.body.replaceChildren();
+    show('删除手账日记');hooks.body.replaceChildren();
     const pages=state.pages.filter(p=>p.notebookId===id),images=pages.reduce((sum,p)=>sum+p.images.length,0);
     hooks.body.append(node('p','',`确定删除《${book.title}》吗？里面的 ${pages.length} 篇日记和 ${images} 张图片会一起删除，无法撤销。照片墙不受影响。`));
     const confirm=button('确认删除整本日记',()=>void(async()=>{
       confirm.disabled=true;
-      try{await removeNotebook(id);state.notebooks=state.notebooks.filter(b=>b.id!==id);state.pages=state.pages.filter(p=>p.notebookId!==id);if(draft?.bookId===id)draft=undefined;hooks.changed(state);if(hooks.isAlive()&&confirm.isConnected){library();hooks.notify('日记本已从书架移除。');}}
+      try{await removeNotebook(id);state.notebooks=state.notebooks.filter(b=>b.id!==id);state.pages=state.pages.filter(p=>p.notebookId!==id);if(draft?.bookId===id)draft=undefined;hooks.changed(state);if(hooks.isAlive()&&confirm.isConnected){library();hooks.notify('手账日记已从书架移除。');}}
       catch(error){hooks.notify(message(error));confirm.disabled=false;}
     })(),'bedroom-primary');hooks.body.append(confirm,button('保留这本日记',library,'bedroom-secondary'));
   }
   function newNotebook(){
-    show('给新日记本起个名字');
+    show('给新手账日记起个名字');
     const label=node('label','','封面上的名字'),input=node('input','memory-input');input.maxLength=12;input.placeholder='例如：我的小确幸';label.append(input);
     let color='#b47c65';const colors=node('div','memory-colors');
     ['#b47c65','#8e9c81','#8d9daa','#b8a07b','#a48b9d','#7f9b98'].forEach(c=>{const b=button('',()=>{color=c;colors.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));},'memory-color');b.style.background=c;b.setAttribute('aria-label',`选择封面颜色 ${c}`);b.setAttribute('aria-pressed',String(c===color));colors.append(b);});
@@ -66,7 +66,7 @@ export function createBedroomMemories(hooks:Hooks) {
     })(),'bedroom-primary');
     hooks.body.append(label,colors,create,button('返回书架',library,'bedroom-secondary'));input.focus();
   }
-  function readBook(id:string){void loadView(()=>renderBook(id,0),state.notebooks.find(b=>b.id===id)?.title || '我的日记本');}
+  function readBook(id:string){void loadView(()=>renderBook(id,0),state.notebooks.find(b=>b.id===id)?.title || '我的手账日记');}
   type Leaf={entry:JournalPage;text?:string;image?:MemoryImage;first:boolean};
   function leaves(id:string):Leaf[]{
     const list:Leaf[]=[];
@@ -80,7 +80,7 @@ export function createBedroomMemories(hooks:Hooks) {
     const book=state.notebooks.find(b=>b.id===id);if(!book)return;
     hooks.body.replaceChildren();
     const pages=leaves(id),current=pages[Math.min(Math.max(index,0),Math.max(0,pages.length-1))];
-    const heading=node('div','memory-book-heading');heading.append(node('span','','手写生活 · '+`${state.pages.filter(p=>p.notebookId===id).length} 篇`),button('所有日记本',library,'memory-link'));hooks.body.append(heading);
+    const heading=node('div','memory-book-heading');heading.append(node('span','','手写生活 · '+`${state.pages.filter(p=>p.notebookId===id).length} 篇`),button('所有手账日记',library,'memory-link'));hooks.body.append(heading);
     const spread=node('article','memory-paper');spread.style.setProperty('--book-color',book.color);
     if(direction) {spread.dataset.direction=String(direction);spread.classList.add('memory-turn');}
     if(current){
@@ -115,7 +115,7 @@ export function createBedroomMemories(hooks:Hooks) {
     const input=node('input');input.type='file';input.accept='image/*';input.multiple=true;input.hidden=true;
     const add=button('＋ 放入照片（最多 4 张）',()=>input.click(),'bedroom-secondary');
     input.onchange=async()=>{const files=Array.from(input.files || []);if(!files.length)return;add.disabled=true;save.disabled=true;try{const images=await Promise.all(files.slice(0,4-currentDraft.images.length).map(prepareImage));currentDraft.images.push(...images);if(hooks.isAlive()&&input.isConnected)draw();}catch(error){hooks.notify(message(error));}finally{add.disabled=false;save.disabled=false;input.value='';}};
-    const save=button('收进日记本',()=>void(async()=>{
+    const save=button('收进手账日记',()=>void(async()=>{
       if(!currentDraft.text.trim()&&!currentDraft.images.length){hooks.notify('写一点文字，或放一张照片吧。');return;}
       save.disabled=true;add.disabled=true;
       const page:JournalPage={id:crypto.randomUUID(),notebookId:id,text:currentDraft.text.trim(),images:[...currentDraft.images],date:new Date().toISOString()};

@@ -12,10 +12,10 @@ import { createLunarFootprints } from './web/lunarFootprints'
 
 const host = document.querySelector<HTMLElement>('#scene')!
 const requested = new URLSearchParams(location.search).get('scene')
-const kinds = ['forest', 'ocean', 'window', 'lunar']
+const kinds = ['forest', 'ocean', 'lunar']
 const kind = kinds.includes(requested || '') ? requested as AmbientSceneKind : 'lunar'
 const embeddedLunar = kind === 'lunar' && window.parent !== window
-if (embeddedLunar) host.classList.add('lunar-exploration-embedded')
+if (window.parent !== window) host.classList.add('lunar-exploration-embedded')
 const backgroundLunar = kind === 'lunar' && matchMedia('(pointer: coarse), (max-width: 768px)').matches
 const lifetime = new AbortController()
 let viewport: WindowViewport | undefined
@@ -61,12 +61,13 @@ window.addEventListener('message', event => {
     lunarFootprints?.updateAvailability()
     workWaiters.forEach(check => check())
   }
+  if (command === 'confirm-frame' && active && Number.isSafeInteger(value)) viewport?.confirmFrame?.(value)
   if (command === 'chat-priority') {
     chatPriority = value === true
     viewport?.setChatPriority?.(chatPriority)
     workWaiters.forEach(check => check())
   }
-  if (command === 'lunar-exploration-placement' && embeddedLunar) {
+  if (command === 'lunar-exploration-placement' && window.parent !== window) {
     const placement = value as { bottom?: number; right?: number; hintTop?: number; hintLeft?: number } | undefined
     for (const [key, variable] of [
       ['bottom', '--lunar-exploration-bottom'], ['right', '--lunar-exploration-right'],
@@ -92,8 +93,10 @@ window.addEventListener('message', event => {
   if (command === 'dispose') { screenTheater.close(); lifetime.abort(); viewport?.dispose() }
 })
 host.addEventListener('ambient-viewport-error', () => send('error'))
+host.addEventListener('ambient-frame-confirmed', event => send('frame-confirmed', (event as CustomEvent).detail))
 host.addEventListener('ambient-worker-initialized', () => send('initialized'))
 host.addEventListener('ambient-worker-close', () => send('close'))
+host.addEventListener('ambient-assets-ready', () => { host.dataset.assetsReady = 'true' }, { once: true })
 host.addEventListener('ambient-first-frame', () => send('ready'), { once: true })
 host.addEventListener('ambient-companion-ready', () => send('companion', { available: true }), { once: true })
 host.addEventListener('ambient-companion-error', () => send('companion', { available: false }), { once: true })
@@ -106,8 +109,19 @@ host.addEventListener('ambient-screen-watch', event => {
 host.addEventListener('ambient-screen-rect', event => screenTheater.setRect((event as CustomEvent).detail.rect))
 host.addEventListener('ambient-screen-leave', () => { screenTheater.close(); send('screen', { state: 'idle' }) })
 host.addEventListener('ambient-character-activate', () => send('activate'))
+host.addEventListener('ambient-character-poke', () => send('activate'))
 host.addEventListener('ambient-workbench-diary', () => send('open-diary'))
-host.addEventListener('ambient-calendar-emotions', () => send('open-emotions'))
+host.addEventListener('ambient-open-calendar', () => send('open-calendar'))
+host.addEventListener('ambient-forest-activity', async event => {
+  const activity = (event as CustomEvent).detail
+  if (!active || kind !== 'forest' || (activity !== 'chime' && activity !== 'compass')) return
+  if (window.parent !== window) { send('forest-activity', { activity }); return }
+  // The standalone scene preview has no app shell to host the dialog.
+  const { createForestActivities } = await import('../web/features/scene-window/forest-activities')
+  if (lifetime.signal.aborted || document.querySelector('.forest-activity[open]')) return
+  const panel = createForestActivities(() => panel.isOpen ? viewport?.pause() : viewport?.resume())
+  panel.open(activity)
+})
 host.addEventListener('ambient-scene-profile-entry', event => send('open-scene-profile', { entry: (event as CustomEvent).detail }))
 host.addEventListener('ambient-scene-profile-menu', event => send('scene-profile-menu', { open: (event as CustomEvent).detail === true }))
 host.addEventListener('ambient-ocean-home-entry', event => {
@@ -116,95 +130,66 @@ host.addEventListener('ambient-ocean-home-entry', event => {
 host.addEventListener('ambient-ocean-home-bubbles', event => {
   if (kind === 'ocean') send('scene-profile-menu', { open: (event as CustomEvent<boolean>).detail === true })
 })
+let following = false, available = false, focused = false, watching = false
+const controls = document.createElement('div')
+controls.className = 'lunar-explore lunar-exploration-menu'
+const actions = document.createElement('div')
+actions.className = 'lunar-explore-actions'
+function action(label: string, run: () => void) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = label
+  button.onclick = () => { if (active) run() }
+  return button
+}
+function changeExploration(enabled: boolean) {
+  if (kind === 'lunar') viewport?.setExploring?.(enabled)
+  else {
+    viewport?.setFollowing?.(false)
+    host.dispatchEvent(new CustomEvent('ambient-exploration', { detail: enabled }))
+  }
+}
+const enter = action('探索', () => changeExploration(true))
+const exit = action('退出探索', () => changeExploration(false))
+const follow = action('跟随摄像头', () => {
+  following = !following
+  viewport?.setFollowing?.(following)
+  updateControls()
+})
+lunarFootprints = createLunarFootprints(host, () => viewport,
+  () => active && available && !watching && !focused && (basePhase === 'outside' || basePhase === 'inside'),
+  lifetime.signal, () => exploring || basePhase === 'inside', kind)
+actions.append(exit, follow, lunarFootprints.trigger)
+controls.append(enter, actions)
+host.append(controls)
+function updateControls() {
+  controls.hidden = !available || focused || watching || basePhase !== 'outside'
+  enter.hidden = exploring
+  actions.hidden = !exploring
+  follow.setAttribute('aria-pressed', String(following))
+  const parent = basePhase === 'inside' ? host : actions
+  if (lunarFootprints && lunarFootprints.trigger.parentElement !== parent) parent.append(lunarFootprints.trigger)
+  lunarFootprints?.updateAvailability()
+}
+host.addEventListener(kind === 'lunar' ? 'ambient-companion-ready' : 'ambient-kitten-anchor', () => {
+  available = true
+  updateControls()
+  void lunarFootprints?.refreshGround()
+}, { once: true })
+host.addEventListener('ambient-viewport-error', () => { available = false; updateControls() })
+host.addEventListener('ambient-exploration', event => {
+  exploring = (event as CustomEvent<boolean>).detail
+  following = false
+  if (embeddedLunar) send('lunar-exploring', { open: exploring })
+  updateControls()
+})
+for (const name of ['ambient-screen-enter', 'ambient-screen-watch'])
+  host.addEventListener(name, () => { watching = true; updateControls() })
+host.addEventListener('ambient-screen-leave', () => { watching = false; updateControls() })
+host.addEventListener('ambient-workbench-focus', event => { focused = (event as CustomEvent<boolean>).detail; updateControls() })
+host.addEventListener('ambient-base-controls', updateControls)
+updateControls()
 if (kind === 'lunar') {
-  const controls = document.createElement('div')
-  controls.className = 'lunar-explore lunar-exploration-menu'
-  controls.hidden = true
-  const toggle = document.createElement('button')
-  toggle.type = 'button'
-  toggle.textContent = '月面探索'
-  toggle.setAttribute('aria-controls', 'lunar-exploration-actions')
-  toggle.setAttribute('aria-expanded', 'false')
-  const explorationActions = document.createElement('div')
-  explorationActions.id = 'lunar-exploration-actions'
-  explorationActions.className = 'lunar-explore-actions'
-  explorationActions.hidden = true
-  const approach = document.createElement('button')
-  approach.type = 'button'
-  approach.textContent = '跟随摄像头'
-  const hint = document.createElement('div')
-  hint.className = 'lunar-exploration-hint'
-  hint.setAttribute('role', 'status')
-  hint.hidden = true
-  explorationActions.append(approach)
-  controls.append(explorationActions, toggle)
-  host.append(controls, hint)
-  let available = false
-  let watching = false
-  let focused = false
-  const updateControls = () => {
-    controls.hidden = !available || watching || focused || basePhase !== 'outside'
-    hint.hidden = controls.hidden || !exploring
-    explorationActions.hidden = !exploring || !actionsOpen
-    if (lunarFootprints) {
-      const triggerParent = basePhase === 'outside' ? explorationActions : host
-      if (lunarFootprints.trigger.parentElement !== triggerParent) triggerParent.append(lunarFootprints.trigger)
-      lunarFootprints.updateAvailability()
-    }
-  }
-  let actionsOpen = false
-  function setActions(open: boolean) {
-    actionsOpen = open
-    toggle.setAttribute('aria-expanded', String(open))
-    toggle.setAttribute('aria-label', open ? '收起探索操作' : '展开探索操作')
-    updateControls()
-  }
-  window.addEventListener('message', event => {
-    if (embeddedLunar && event.origin === location.origin && event.source === parent
-      && event.data?.type === 'xinqing-3d:command' && event.data.command === 'collapse-lunar-actions') setActions(false)
-  }, { signal: lifetime.signal })
-  const instruction = '点月面指挥宇航员，拖动环视'
-  approach.addEventListener('click', () => {
-    if (!active || !exploring) return
-    viewport?.approachGuide?.()
-    host.focus({ preventScroll: true })
-  })
-  toggle.addEventListener('click', () => {
-    if (!active) return
-    if (exploring) {
-      setActions(!actionsOpen)
-      if (actionsOpen && embeddedLunar) send('lunar-actions-open')
-      return
-    }
-    rocketProjection?.close()
-    viewport?.setExploring?.(!exploring)
-    host.focus({ preventScroll: true })
-  })
-  host.addEventListener('ambient-companion-ready', () => { available = true; updateControls() })
-  host.addEventListener('ambient-viewport-error', () => { available = false; updateControls() })
-  host.addEventListener('ambient-screen-watch', () => { watching = true; updateControls() })
-  host.addEventListener('ambient-screen-leave', () => { watching = false; updateControls() })
-  host.addEventListener('ambient-workbench-focus', event => {
-    focused = (event as CustomEvent<boolean>).detail
-    updateControls()
-  })
-  host.addEventListener('ambient-exploration', event => {
-    exploring = (event as CustomEvent<boolean>).detail
-    toggle.textContent = exploring ? '' : '月面探索'
-    toggle.classList.toggle('lunar-exploration-chevron', exploring)
-    hint.textContent = exploring ? instruction : ''
-    setActions(exploring)
-    if (!exploring) toggle.removeAttribute('aria-label')
-    if (embeddedLunar) {
-      send('lunar-exploring', { open: exploring })
-      if (exploring) send('lunar-actions-open')
-    }
-  })
-  host.addEventListener('ambient-exploration-blocked', () => {
-    hint.textContent = '请点击画面中的月面'
-  })
-  host.addEventListener('ambient-exploration-moving', () => { hint.textContent = instruction })
-  host.addEventListener('ambient-base-controls', updateControls)
   const entrance = document.createElement('button')
   entrance.type = 'button'
   entrance.className = 'lunar-base-door'
@@ -368,19 +353,9 @@ if (kind === 'lunar') {
     status.textContent = '中央枢纽加载失败，点击基地入口重试'
     status.hidden = false
   })
-  let footprintReady = false
-  lunarFootprints = createLunarFootprints(host, () => viewport,
-    () => active && footprintReady && !watching && !focused && (basePhase === 'outside' || basePhase === 'inside'),
-    lifetime.signal, () => exploring || basePhase === 'inside')
-  updateControls()
-  host.addEventListener('ambient-first-frame', () => {
-    footprintReady = true
-    updateControls()
-    void lunarFootprints?.refreshGround()
-  }, { once: true })
-  host.addEventListener('ambient-viewport-error', () => { footprintReady = false; updateControls() })
+
 }
-if (kind === 'lunar' && window.parent !== window) {
+if (kind === 'lunar') {
   const projection = createLunarRocketProjection(host, entry => send('open-scene-profile', { entry }), open => {
     viewport?.setRocketProjection?.(open)
     send('scene-profile-menu', { open })
@@ -392,12 +367,13 @@ if (kind === 'lunar' && window.parent !== window) {
   host.addEventListener('ambient-rocket-anchor', event => {
     projection.position((event as CustomEvent<Parameters<typeof projection.position>[0]>).detail)
   })
-  const workbenchButtons = (['calendar', 'diary'] as const).map((item, index) => {
+  const workbenchItems = { calendar: '日历', diary: '手账日记' } as const
+  const workbenchButtons = (Object.keys(workbenchItems) as (keyof typeof workbenchItems)[]).map(item => {
     const button = document.createElement('button')
     button.type = 'button'
     button.className = `lunar-prop-entry lunar-prop-${item}`
     const label = document.createElement('span')
-    label.textContent = index === 0 ? '日历' : '日记本'
+    label.textContent = workbenchItems[item]
     button.append(label)
     button.hidden = true
     button.addEventListener('click', () => {
@@ -410,42 +386,32 @@ if (kind === 'lunar' && window.parent !== window) {
   })
   host.addEventListener('ambient-workbench-anchors', event => {
     const points = (event as CustomEvent<({ x: number; y: number } | null)[]>).detail
-    const [calendar, diary] = points
-    const separation = calendar && diary ? Math.max(0, 76 - Math.abs(calendar.x - diary.x)) / 2 : 0
-    const calendarSide = calendar && diary && calendar.x < diary.x ? -1 : 1
-    const midpoint = calendar && diary ? (calendar.x + diary.x) / 2 : 0
-    const shift = separation ? Math.max(72, Math.min(host.clientWidth - 72, midpoint)) - midpoint : 0
-    workbenchButtons.forEach((button, index) => {
+    const visible = workbenchButtons.flatMap((button, index) => {
       const point = points[index]
       button.hidden = !point
-      if (!point) return
-      const x = point.x + shift + separation * (index === 0 ? calendarSide : -calendarSide)
-      button.style.left = `${Math.max(34, Math.min(host.clientWidth - 34, x))}px`
-      button.style.top = `${point.y}px`
-    })
+      return point ? [{ ...point, index }] : []
+    }).sort((a, b) => a.x - b.x)
+    const gap = Math.min(76, (host.clientWidth - 68) / 2)
+    const labelBottom = Math.min(...visible.map(point => point.y)) - 12
+    visible.reduce((previous, point, index) => {
+      const button = workbenchButtons[point.index]
+      const right = host.clientWidth - 34 - gap * (visible.length - index - 1)
+      const x = Math.min(right, Math.max(previous + gap, point.x))
+      button.style.left = `${x}px`
+      button.style.top = `${Math.max(44, labelBottom)}px`
+      return x
+    }, 34 - gap)
   })
 }
-if (kind === 'forest' || kind === 'ocean' || kind === 'lunar') {
-  const back = document.createElement('button')
-  back.type = 'button'
-  back.className = 'lunar-workbench-back'
-  back.textContent = '返回场景'
-  back.hidden = true
-  back.addEventListener('click', () => {
-    viewport?.leaveScreen?.()
-    host.focus({ preventScroll: true })
-  })
-  host.append(back)
+if (kind === 'lunar') {
   host.addEventListener('ambient-workbench-focus', event => {
-    const focused = (event as CustomEvent<boolean>).detail === true
-    back.hidden = !focused
-    if (kind === 'lunar') send('workbench', { focused })
+    send('workbench', { focused: (event as CustomEvent<boolean>).detail === true })
   })
 }
 host.addEventListener('ambient-kitten-anchor', event => {
-  const point = (event as CustomEvent<{ x: number; y: number; visible: boolean }>).detail
+  const point = (event as CustomEvent<{ x: number; y: number; visible: boolean; bounds?: unknown }>).detail
   if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return
-  send('anchor', { x: point.x / Math.max(1, host.clientWidth), y: point.y / Math.max(1, host.clientHeight), visible: point.visible === true })
+  send('anchor', { x: point.x / Math.max(1, host.clientWidth), y: point.y / Math.max(1, host.clientHeight), visible: point.visible === true, bounds: point.bounds })
 })
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return
@@ -459,9 +425,9 @@ document.addEventListener('keydown', event => {
     if (basePhase === 'inside') viewport?.exitLunarBase?.()
     return
   }
-  if (exploring) {
+  if (exploring && !focused && !watching) {
     event.preventDefault()
-    viewport?.setExploring?.(false)
+    changeExploration(false)
     return
   }
   rocketProjection?.close()
@@ -477,7 +443,7 @@ async function start() {
   try {
     const result = backgroundLunar
       ? createLunarWorkerViewport(host, lifetime.signal)
-      : await (await import('./web/ambientWindowViewport')).createWindowViewport(host, host, kind, lifetime.signal, 'kitten', waitForSceneWork)
+      : await (await import('./web/ambientWindowViewport')).createSceneViewport(host, host, kind, lifetime.signal, waitForSceneWork)
     if (lifetime.signal.aborted) { result.dispose(); return }
     viewport = result
     result.setChatPriority?.(chatPriority)

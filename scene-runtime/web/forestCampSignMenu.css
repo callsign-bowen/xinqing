@@ -98,3 +98,5 @@
 }
 @media (max-height: 420px) { .forest-sign-menu { gap: 10px; } }
 @media (prefers-reduced-motion: reduce) { .forest-sign-menu, .forest-sign-menu button { animation: none; } }
+
+.forest-fire-action{position:absolute;z-index:6;transform:translate(-50%,-100%);min-height:44px;padding:0 16px;border:1px solid #b59970;border-radius:14px;background:#fff6e6;color:#55391e;font:600 14px system-ui;cursor:pointer}.forest-fire-action[hidden]{display:none}

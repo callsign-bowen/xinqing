@@ -8,22 +8,33 @@ function button(cls: string, text: string, label: string) {
   const el = element('button', cls, text) as HTMLButtonElement; el.type = 'button'; el.setAttribute('aria-label', label); return el
 }
 
-/** A paper calendar belongs to the diary itself, so it never opens an OS date popup. */
-export function createDiaryDatePicker(selected: string, today: string, markedDays: string[]) {
+interface StudioCalendarOptions {
+  onSelect: (day: string) => void
+  onOpen: () => void
+}
+
+export function createDiaryDatePicker(selected: string, today: string, markedDays: string[], openArchive?: () => void, studio?: StudioCalendarOptions) {
   const root = element('div', 'diary-date-control')
-  const trigger = button('diary-date-picker', '', '选择日记日期')
-  trigger.title = partsFromDay(selected)!.date
-  trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', 'diary-paper-calendar')
+  const trigger = button('diary-date-picker', '', studio ? '按日期找手账' : '选择日记日期')
+  const panel = element('section', 'diary-calendar')
+  panel.id = studio ? 'studio-page-calendar' : 'diary-paper-calendar'; panel.hidden = true
+  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', studio ? '手账日历' : '手工纸日历')
+  trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-expanded', 'false'); trigger.setAttribute('aria-controls', panel.id)
   const dateText = element('span', 'diary-date-value'); dateText.setAttribute('aria-hidden', 'true')
-  dateText.append(element('span', 'diary-date-year', selected.slice(0, 4) + '/'), element('span', '', selected.slice(5).replace('-', '/')))
   const icon = element('span', 'diary-date-icon'); icon.setAttribute('aria-hidden', 'true')
   icon.innerHTML = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="13" rx="1"/><path d="M6 2v4m8-4v4M3 8h14"/></svg>'
   trigger.append(dateText, icon)
-  const panel = element('section', 'diary-calendar'); panel.id = 'diary-paper-calendar'; panel.hidden = true
-  panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', '手工纸日历')
   root.append(trigger, panel)
   let cursor = selected, year = Number(selected.slice(0, 4)), month = Number(selected.slice(5, 7)) - 1, choosingMonth = false
-  const marked = new Set(markedDays), maxYear = Number(today.slice(0, 4)), maxMonth = Number(today.slice(5, 7)) - 1
+  let marked = new Set(markedDays)
+  function update(nextDay: string, dates: string[], currentDay = today) {
+    selected = nextDay
+    today = currentDay
+    marked = new Set(dates)
+    trigger.title = partsFromDay(selected)!.date
+    dateText.replaceChildren(element('span', 'diary-date-year', selected.slice(0, 4) + '/'), element('span', '', selected.slice(5).replace('-', '/')))
+  }
+  update(selected, markedDays)
   function close(focus = false) { panel.hidden = true; trigger.setAttribute('aria-expanded', 'false'); if (focus) trigger.focus({ preventScroll: true }) }
   function focusCursor() { panel.querySelector<HTMLButtonElement>(choosingMonth ? '[aria-pressed=true]' : '[data-calendar-day="' + cursor + '"]')?.focus({ preventScroll: true }) }
   function changeMonth(offset: number) {
@@ -32,6 +43,7 @@ export function createDiaryDatePicker(selected: string, today: string, markedDay
   }
   function render() {
     panel.replaceChildren()
+    const maxYear = Number(today.slice(0, 4)), maxMonth = Number(today.slice(5, 7)) - 1
     const header = element('div', 'diary-calendar-heading')
     const previous = button('diary-calendar-nav', '‹', choosingMonth ? '上一年' : '上个月')
     const title = button('diary-calendar-title', choosingMonth ? `${year}年` : `${year}年 ${month + 1}月`, choosingMonth ? '返回日期选择' : '选择年月')
@@ -61,20 +73,30 @@ export function createDiaryDatePicker(selected: string, today: string, markedDay
     if (!cells.includes(cursor)) cursor = cells.find(value => value && value <= today) || selected
     for (const day of cells) {
       if (!day) { const blank = element('span', 'diary-calendar-blank'); blank.setAttribute('aria-hidden', 'true'); days.append(blank); continue }
-      const choice = button('diary-calendar-day', String(Number(day.slice(8))), partsFromDay(day)!.date + (marked.has(day) ? '，有日记' : ''))
+      const choice = button('diary-calendar-day', String(Number(day.slice(8))), partsFromDay(day)!.date + (marked.has(day) ? studio ? '，有手账' : '，有日记' : ''))
       choice.dataset.calendarDay = day; choice.disabled = day > today
-      choice.dataset.act = 'diary-day'; choice.dataset.day = day
+      if (!studio) { choice.dataset.act = 'diary-day'; choice.dataset.day = day }
       choice.tabIndex = day === cursor ? 0 : -1
       choice.setAttribute('aria-pressed', String(day === selected))
       if (day === today) choice.setAttribute('aria-current', 'date')
       if (marked.has(day)) choice.classList.add('has-entry')
-      choice.addEventListener('click', event => { close(true); if (day === selected) { event.preventDefault(); event.stopPropagation() } })
+      choice.addEventListener('click', event => {
+        close(true)
+        if (studio) studio.onSelect(day)
+        else if (day === selected) { event.preventDefault(); event.stopPropagation() }
+      })
       choice.addEventListener('focus', () => { cursor = day; days.querySelectorAll<HTMLButtonElement>('button').forEach(el => el.tabIndex = el === choice ? 0 : -1) })
       days.append(choice)
     }
     panel.append(week, days)
+    if (openArchive) {
+      const archive = button('diary-archive', '查看旧手账', '查看旧手账')
+      archive.addEventListener('click', () => { close(true); openArchive() })
+      panel.append(archive)
+    }
   }
   function open() {
+    studio?.onOpen()
     year = Number(selected.slice(0, 4)); month = Number(selected.slice(5, 7)) - 1; cursor = selected; choosingMonth = false
     panel.hidden = false; trigger.setAttribute('aria-expanded', 'true'); render(); focusCursor()
   }
@@ -96,5 +118,5 @@ export function createDiaryDatePicker(selected: string, today: string, markedDay
     if (next < '1900-01-01' || next > today) return
     cursor = next; year = Number(next.slice(0, 4)); month = Number(next.slice(5, 7)) - 1; render(); focusCursor()
   })
-  return { root, close }
+  return { root, trigger, close, update }
 }

@@ -61,13 +61,13 @@ export function createLunarGroundMarkers() {
 
   return {
     ground, hub,
-    set(markers: LunarGroundFootprint[], heightAt: (x: number, z: number) => number | undefined) {
+    set(markers: LunarGroundFootprint[], heightAt: (x: number, z: number, marker: LunarGroundFootprint) => number | undefined) {
       ground.clear()
       hub.clear()
       groundTargets.length = hubTargets.length = 0
       for (const marker of markers) {
         const inside = marker.area === 'hub'
-        const floor = inside ? .032 : (heightAt(marker.x, marker.z) ?? marker.y - 1.65)
+        const floor = inside ? .032 : (heightAt(marker.x, marker.z, marker) ?? marker.y - 1.65)
         const object = new THREE.Group()
         object.name = `Footprint ${marker.mine ? 'flag' : 'star'} ${marker.id}`
         object.position.set(marker.x, floor + .018, marker.z)

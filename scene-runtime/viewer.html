@@ -1,16 +1,29 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>心晴 3D 场景窗口</title><style>
 *{box-sizing:border-box}html,body,#scene{margin:0;width:100%;height:100%;overflow:hidden;background:#e5e9e4}#scene{position:relative;touch-action:none;outline-offset:-3px}.ambient-scene-frame,.ambient-embedded{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}.ambient-embedded .ocean-surface{width:100%;height:100%}.ocean-controls,.ocean-hint{display:none!important}
-.lunar-workbench-back{position:absolute;z-index:4;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));min-height:38px;padding:0 13px;border:1px solid #6f5e4838;border-radius:13px;background:#ffffffc7;color:#292622;backdrop-filter:blur(9px);font:13px system-ui,sans-serif;cursor:pointer}.lunar-workbench-back:focus-visible{outline:2px solid #292622;outline-offset:2px}
 .lunar-prop-entry{position:absolute;z-index:1;min-width:44px;min-height:44px;transform:translate(-50%,-100%);padding:0;border:0;background:none;color:#fff;font:13px system-ui,sans-serif;white-space:nowrap;cursor:pointer}.lunar-prop-entry span{padding:3px 8px;border-radius:9px;background:#171923bd}.lunar-prop-entry:focus-visible{outline:2px solid #fff;border-radius:10px}
 .lunar-explore{position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));max-width:calc(100% - 24px);color:#f5f9ff;font:13px system-ui,sans-serif;text-align:right;pointer-events:none}
 .lunar-explore-embedded{top:24%}
 .lunar-explore button{border-radius:12px;background:#121b2de8;color:inherit}
 .lunar-explore button{min-height:44px;padding:0 14px;border:1px solid #b7d9ef75;font:inherit;cursor:pointer;pointer-events:auto}
 .lunar-explore button:not([hidden])+button{margin-inline-start:5px}
+.lunar-explore button[aria-pressed=true]{background:#314b62;border-color:#bfeaff}
 .lunar-explore button:focus-visible{outline:2px solid #bfeaff;outline-offset:2px}
 .lunar-exploration-embedded{--lunar-exploration-bottom:88px;--lunar-exploration-hint-top:62px}
 .lunar-exploration-menu{top:auto;right:var(--lunar-exploration-right,max(12px,env(safe-area-inset-right)));bottom:var(--lunar-exploration-bottom,max(12px,env(safe-area-inset-bottom)))}
 .lunar-explore-actions:not([hidden]){display:flex;justify-content:flex-end;gap:6px;margin-bottom:6px}
+.lunar-exploration-menu > button,
+.lunar-exploration-menu .lunar-explore-actions {
+  background: rgb(25 37 47 / 48%);
+  border: 1px solid rgb(255 255 255 / 40%);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 16%);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.lunar-exploration-menu > button { border-radius: 999px; }
+.lunar-exploration-menu .lunar-explore-actions { padding: 4px; border-radius: 16px; }
+.lunar-exploration-menu button { color: white; text-shadow: 0 1px 3px rgb(0 0 0 / 80%); }
+.lunar-explore-actions button { background: rgb(16 28 38 / 22%); border-color: rgb(255 255 255 / 32%); }
+.lunar-explore-actions button[aria-pressed=true] { background: rgb(55 116 147 / 60%); border-color: #bfeaff; }
 .lunar-explore-actions button:not([hidden])+button{margin-inline-start:0}
 .lunar-explore-actions .lunar-footprint-trigger{position:static;inset:auto;padding:0 14px;font:inherit}
 .lunar-exploration-menu .lunar-exploration-chevron{position:relative;isolation:isolate;display:inline-grid;place-items:center;width:44px;height:32px;min-height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:#332e26}
@@ -34,7 +47,7 @@
 </style>
 <script>
   const scene = new URLSearchParams(location.search).get('scene');
-  if (!['forest', 'ocean', 'window'].includes(scene) && !matchMedia('(pointer: coarse), (max-width: 768px)').matches) {
+  if (!['forest', 'ocean'].includes(scene) && !matchMedia('(pointer: coarse), (max-width: 768px)').matches) {
     const camp = document.createElement('link');
     camp.rel = 'preload';
     camp.as = 'fetch';

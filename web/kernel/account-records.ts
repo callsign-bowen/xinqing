@@ -70,6 +70,8 @@ export function clearGuestCache() {
   }
   const suffix = accountScope ? `-scope-${accountScope}` : ''
   try { indexedDB.deleteDatabase(`nuo-diary-drafts-v1${suffix}`) } catch { /* IndexedDB can be unavailable. */ }
+  try { indexedDB.deleteDatabase(localRecordKey('nuo_scrapbook')) } catch { /* IndexedDB can be unavailable. */ }
+  try { indexedDB.deleteDatabase(localRecordKey('diary_studio')) } catch { /* IndexedDB can be unavailable. */ }
   if (accountScope) {
     const prefix = `nuo_diary_draft_v1${suffix}:`
     for (let i = localStorage.length - 1; i >= 0; i--) {

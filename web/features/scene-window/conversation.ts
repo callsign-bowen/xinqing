@@ -6,7 +6,7 @@ export interface SceneMessage {
 export function latestSceneMessage<T extends SceneMessage>(messages: readonly T[]): T | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i]
-    if ((message.kind === 'user' || message.kind === 'assistant') && message.text.trim()) return message
+    if (message.kind !== 'pending' && message.kind !== 'error' && message.text.trim()) return message
   }
 }
 
@@ -30,11 +30,15 @@ export function hasSceneReply(previous: SceneChatProgress | undefined, next: Sce
 
 export function sceneAnchor(value: unknown) {
   if (!value || typeof value !== 'object') return undefined
-  const point = value as { x?: unknown; y?: unknown; visible?: unknown }
+  const point = value as { x?: unknown; y?: unknown; visible?: unknown; bounds?: Partial<SpeechBounds> }
   if (typeof point.x !== 'number' || typeof point.y !== 'number' || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return undefined
-  return { x: Math.max(0, Math.min(1, point.x)), y: Math.max(0, Math.min(1, point.y)), visible: point.visible === true }
+  const b = point.bounds
+  const bounds = b && Number.isFinite(b.left) && Number.isFinite(b.right) && Number.isFinite(b.top) && Number.isFinite(b.bottom)
+    && b.left! < b.right! && b.top! < b.bottom! ? b as SpeechBounds : undefined
+  return { x: Math.max(0, Math.min(1, point.x)), y: Math.max(0, Math.min(1, point.y)), visible: point.visible === true, ...(bounds && { bounds }) }
 }
 
+type SpeechBounds = { left: number; right: number; top: number; bottom: number }
 type SpeechSide = 'left' | 'right' | 'above' | 'below'
 
 // The SVG uses the same ellipses as the desktop cloud mask.
@@ -70,7 +74,9 @@ export function placeSceneSpeech(
   anchor: { x: number; y: number },
   area: { left: number; right: number; top: number; bottom: number },
   bubble: { width: number; height: number },
-  previous?: SpeechSide
+  previous?: SpeechSide,
+  aboveModel = false,
+  model?: SpeechBounds
 ) {
   const { width, height } = bubble
   if (width <= 0 || height <= 0 || width > area.right - area.left || height > area.bottom - area.top) return
@@ -78,8 +84,13 @@ export function placeSceneSpeech(
   const sideGap = 39
   const verticalGap = 25
   const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
-  const left = anchor.x - sideGap - width
-  const right = anchor.x + sideGap
+  const modelTop = model?.top ?? anchor.y
+  if (aboveModel && modelTop - height - 32 >= area.top) {
+    const x = clamp(anchor.x - width / 2, area.left, area.right - width)
+    return { side: 'above', x, y: Math.min(area.bottom - height, modelTop - height - 32), tail: clamp(anchor.x - x, width * .22, width * .78) } as const
+  }
+  const left = Math.min(area.right - width, (model?.left ?? anchor.x) - sideGap - width)
+  const right = Math.max(area.left, (model?.right ?? anchor.x) + sideGap)
   const fitsLeft = left >= area.left
   const fitsRight = right + width <= area.right
   if (fitsLeft || fitsRight) {
@@ -93,6 +104,11 @@ export function placeSceneSpeech(
   const side = above >= area.top || (below + height > area.bottom && anchor.y - area.top >= area.bottom - anchor.y)
     ? 'above' : 'below'
   const x = clamp(anchor.x - width / 2, area.left, area.right - width)
+  if (model) {
+    const y = Math.max(area.top, model.bottom + verticalGap)
+    if (y + height > area.bottom) return
+    return { side: 'below', x, y, tail: clamp(anchor.x - x, width * .22, width * .78) } as const
+  }
   const y = clamp(side === 'above' ? above : below, area.top, area.bottom - height)
   return { side, x, y, tail: clamp(anchor.x - x, width * .22, width * .78) } as const
 }

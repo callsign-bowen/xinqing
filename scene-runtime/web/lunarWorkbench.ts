@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { LUNAR_TV_POSITION } from './lunarSignalTv';
 import { createGroundSampler } from './sceneNavigation';
 
-const COVER_URL = new URL('../../web/assets/diary/tissue-cover-v1.png', import.meta.url).href;
+const COVER_URL = new URL('./lunar-workbench-cover.webp', import.meta.url).href;
 // Leave a clear sightline between the left toolbox and the chairs from the camp camera.
 const WORKBENCH_X = -9.18;
 const WORKBENCH_Z = -4.63;
@@ -24,7 +24,7 @@ export function lunarWorkbenchPose(root: THREE.Object3D, fov: number, aspect: nu
   return { position, quaternion: new THREE.Quaternion().setFromRotationMatrix(view) };
 }
 
-function lunarDiaryPose(book: THREE.Object3D, fov: number, aspect: number) {
+function lunarBookPose(book: THREE.Object3D, fov: number, aspect: number) {
   const distance = Math.max(.66, .67 / (.76 * 2 * Math.tan(THREE.MathUtils.degToRad(fov / 2)) * aspect));
   const target = book.localToWorld(new THREE.Vector3(-.13, .12, 0));
   const position = book.localToWorld(new THREE.Vector3(-.13, .48 + distance * .35, distance * .65));
@@ -100,14 +100,12 @@ function drawCalendar(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingCo
   const [paper, header, rule, light, muted, selected, ink] = calendarPalettes[theme];
   ctx.fillStyle = paper;
   ctx.fillRect(0, 0, 512, 400);
-  ctx.fillStyle = header;
-  ctx.fillRect(0, 0, 512, CALENDAR_HEADER_HEIGHT);
   ctx.fillStyle = rule;
-  ctx.fillRect(0, CALENDAR_HEADER_HEIGHT, 512, 6);
-  ctx.fillStyle = light;
-  ctx.font = '600 60px sans-serif';
+  ctx.fillRect(15, CALENDAR_HEADER_HEIGHT, 482, 2);
+  ctx.fillStyle = header;
+  ctx.font = '600 40px serif';
   ctx.textAlign = 'left';
-  ctx.fillText(`${month} 月`, 37, 87);
+  ctx.fillText(`${month} 月手账`, 25, 77);
   ctx.font = '27px sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(String(year), 468, 84);
@@ -125,32 +123,66 @@ function drawCalendar(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingCo
     ctx.stroke();
   }
   ctx.restore();
+  ctx.textAlign = 'left';
+  ctx.font = '13px sans-serif';
+  for (const [index, [label, color]] of [
+    ['已完成', '#c4dfc8'], ['基本完成', '#f5e2a5'], ['未完成', '#f2c8c1'],
+  ].entries()) {
+    const x = 304 + 67 * index;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, 25, 11, 11);
+    ctx.strokeStyle = rule;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, 25, 11, 11);
+    ctx.fillStyle = ink;
+    ctx.fillText(label, x + 14, 36);
+  }
   ctx.textAlign = 'center';
-  ctx.font = '24px sans-serif';
+  ctx.font = '22px sans-serif';
   ctx.fillStyle = muted;
-  [...'一二三四五六日'].forEach((label, i) => ctx.fillText(label, 46 + 70 * i, 159));
+  [...'一二三四五六日'].forEach((label, i) => ctx.fillText(label, 49 + 69 * i, 151));
+  ctx.fillStyle = light;
+  ctx.fillRect(15, 162, 483, 228);
+  ctx.strokeStyle = rule;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let column = 0; column <= 7; column++) {
+    const x = 15 + column * 69;
+    ctx.moveTo(x, 162);
+    ctx.lineTo(x, 390);
+  }
+  for (let row = 0; row <= 6; row++) {
+    const y = 162 + row * 38;
+    ctx.moveTo(15, y);
+    ctx.lineTo(498, y);
+  }
+  ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.font = '19px sans-serif';
   for (let date = 1; date <= count; date++) {
     const index = start + date - 1;
-    const x = 46 + 70 * (index % 7), y = 194 + 35 * Math.floor(index / 7);
+    const x = 22 + 69 * (index % 7), y = 183 + 38 * Math.floor(index / 7);
     if (date === highlight) {
-      ctx.fillStyle = selected;
-      ctx.beginPath(); ctx.arc(x, y - 8, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = selected;
+      ctx.strokeRect(x - 3, y - 16, 27, 21);
     }
-    ctx.fillStyle = date === highlight ? light : ink;
+    ctx.fillStyle = ink;
     ctx.fillText(String(date), x, y);
   }
 }
 
-function diary(parent: THREE.Group, materials: WorkbenchPalette, cover: THREE.Texture, anisotropy: number) {
+function deskBook(parent: THREE.Group, materials: WorkbenchPalette, cover: THREE.Texture, anisotropy: number) {
   const book = new THREE.Group();
   book.name = 'Home diary';
-  book.position.set(-.36, TABLETOP_Y + .09, .075);
+  book.position.set(-.49, TABLETOP_Y + .09, .075);
   book.rotation.set(.38, -.12, 0, 'YXZ');
+  book.scale.setScalar(.94);
   parent.add(book);
-  block(parent, 'Diary rest', materials.navy, [.27, .125, .16], [-.36, TABLETOP_Y + .0625, -.04]);
-  block(book, 'Diary back cover', materials.navy, [.35, .016, .455], [0, .007, 0]);
+  const binding = materials.navy;
+  block(parent, 'Diary rest', binding, [.27, .125, .16], [-.49, TABLETOP_Y + .0625, -.04]);
+  block(book, 'Diary back cover', binding, [.35, .016, .455], [0, .007, 0]);
   block(book, 'Diary paper block', materials.paper, [.323, .025, .423], [.006, .026, 0]);
-  block(book, 'Diary cloth spine', materials.navy, [.023, .051, .455], [-.17, .028, 0]);
+  block(book, 'Diary cloth spine', binding, [.023, .051, .455], [-.17, .028, 0]);
   const hinge = new THREE.Group();
   hinge.name = 'Diary cover hinge';
   hinge.position.set(-.166, .046, 0);
@@ -271,7 +303,8 @@ export function deskCalendar(parent: THREE.Group, materials: Pick<WorkbenchPalet
   };
 }
 
-type WorkbenchItem = 'diary' | 'calendar';
+export type WorkbenchBook = 'diary';
+type WorkbenchItem = WorkbenchBook | 'calendar';
 export type LunarWorkbench = Awaited<ReturnType<typeof loadLunarWorkbench>>;
 
 export async function loadLunarWorkbench(options: {
@@ -306,26 +339,26 @@ export async function loadLunarWorkbench(options: {
       block(root, 'Black foot pad', materials.rubber, [.13, .054, .13], [x, footY + .023, z]);
     }
   }
-  const notebook = diary(root, materials, cover, anisotropy);
+  const diary = deskBook(root, materials, cover, anisotropy);
   const calendar = deskCalendar(root, materials, anisotropy);
   root.traverse(object => {
     if (object instanceof THREE.Mesh) { object.castShadow = true; object.receiveShadow = true; }
   });
   let animation: { item: WorkbenchItem; duration: number; startedAt: number; direction: 1 | -1 } | undefined;
-  let diaryOpen = false;
+  let bookOpen = false;
   return {
     root,
     calendarAnchor: calendar.face,
-    diaryAnchor: notebook.book,
-    get busy(): boolean { return !!animation || diaryOpen; },
-    diaryPose: (fov: number, aspect: number) => lunarDiaryPose(notebook.book, fov, aspect),
+    diaryAnchor: diary.book,
+    get busy(): boolean { return !!animation || bookOpen; },
+    bookPose: (fov: number, aspect: number) => lunarBookPose(diary.book, fov, aspect),
     calendarPose: calendar.focusPose,
-    itemAt(hit?: THREE.Intersection): 'diary' | 'calendar' | 'emotions' | 1 | -1 | undefined {
+    itemAt(hit?: THREE.Intersection): WorkbenchItem | 1 | -1 | undefined {
       const direction = calendar.directionAt(hit);
       if (direction) return direction;
-      if (calendar.isDateGrid(hit)) return 'emotions';
+      if (calendar.isDateGrid(hit)) return 'calendar';
       for (let node = hit?.object; node; node = node.parent ?? undefined) {
-        if (node === notebook.book) return 'diary';
+        if (node === diary.book) return 'diary';
         if (node === calendar.stand) return 'calendar';
       }
     },
@@ -333,31 +366,32 @@ export async function loadLunarWorkbench(options: {
       return ray.intersectObject(root, true).find(hit => calendar.turn.visible || hit.object.parent !== calendar.turn);
     },
     activate(item: WorkbenchItem, reducedMotion: boolean, direction: 1 | -1 = 1): boolean {
-      if (animation || diaryOpen) return false;
+      if (animation || bookOpen) return false;
       if (item === 'calendar') calendar.beginTurn(direction);
-      animation = { item, duration: reducedMotion ? 0 : item === 'diary' ? 650 : 830, startedAt: performance.now(), direction };
+      animation = { item, duration: reducedMotion ? 0 : item === 'calendar' ? 830 : 650, startedAt: performance.now(), direction };
       return true;
     },
     update(now: number): boolean {
       if (!animation) return false;
       const t = animation.duration ? THREE.MathUtils.clamp((now - animation.startedAt) / animation.duration, 0, 1) : 1;
       const easing = t * t * (3 - 2 * t);
-      if (animation.item === 'diary') notebook.hinge.rotation.z = Math.PI * .76 * easing;
-      else calendar.turn.rotation.x = CALENDAR_TURN * (animation.direction > 0 ? easing : 1 - easing);
+      if (animation.item === 'calendar') calendar.turn.rotation.x = CALENDAR_TURN * (animation.direction > 0 ? easing : 1 - easing);
+      else diary.hinge.rotation.z = Math.PI * .76 * easing;
       if (t === 1) {
         const { item, direction } = animation;
         animation = undefined;
-        if (item === 'diary') {
-          diaryOpen = true;
+        if (item === 'calendar') calendar.finishTurn(direction);
+        else {
+          bookOpen = true;
           options.onDiaryOpen();
-        } else calendar.finishTurn(direction);
+        }
       }
       return true;
     },
     closeDiary(): void {
-      if (animation?.item === 'diary') animation = undefined;
-      diaryOpen = false;
-      notebook.hinge.rotation.z = 0;
+      if (animation && animation.item !== 'calendar') animation = undefined;
+      bookOpen = false;
+      diary.hinge.rotation.z = 0;
     },
   };
 }

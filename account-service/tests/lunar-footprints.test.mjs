@@ -44,6 +44,14 @@ test('月球足迹按账号保存，其他人的足迹每次随机取最多十�
   const otherView = (await b(path)).data
   assert.deepEqual(otherView.own, [])
   assert.deepEqual(otherView.others, [{ id: own[0].id, area: 'hub', x: -2.6, y: 1.7, z: 5.3 }])
+  for (const scene of ['forest', 'ocean']) {
+    const saved = await a(path, { ...sample, scene, area: 'surface', note: scene, requestId: randomBytes(16).toString('hex') })
+    assert.equal(saved.status, 200)
+    const listed = await a(path + '?scene=' + scene)
+    assert.deepEqual(listed.data.own.map(item => item.note), [scene])
+    assert.equal((await b(path + '?scene=' + scene)).data.others[0].id, saved.data.marker.id)
+  }
+  assert.deepEqual((await a(path)).data.own, own)
   const card = `${path}/${own[0].id}`
   assert.equal((await b(card)).data.note, null)
   assert.equal((await b(card + '/publish', {})).status, 404)

@@ -92,8 +92,8 @@ export type LunarFootprintCard = { id: number; mine: boolean; published: boolean
 
 export interface NuoApi {
   lunarFootprints: {
-    list(signal: AbortSignal, ownOnly?: boolean): Promise<LunarFootprintMap>
-    save(footprint: LunarFootprintPosition & { requestId: string; note: string; published: boolean }, signal: AbortSignal): Promise<{ saved: true; marker: LunarFootprintMarker }>
+    list(signal: AbortSignal, ownOnly?: boolean, scene?: string): Promise<LunarFootprintMap>
+    save(footprint: LunarFootprintPosition & { scene?: string; requestId: string; note: string; published: boolean }, signal: AbortSignal): Promise<{ saved: true; marker: LunarFootprintMarker }>
     card(id: number, signal: AbortSignal): Promise<LunarFootprintCard>
     publish(id: number, signal: AbortSignal): Promise<LunarFootprintCard>
   }
@@ -184,7 +184,7 @@ function resolvedTimeZone(): string | undefined {
 export function createApi(): NuoApi {
   return {
     lunarFootprints: {
-      list: (signal, ownOnly) => requestJson('/api/lunar/footprints' + (ownOnly ? '?view=own' : ''), { signal, cache: 'no-store' }),
+      list: (signal, ownOnly, scene = 'lunar') => requestJson('/api/lunar/footprints?scene=' + encodeURIComponent(scene) + (ownOnly ? '&view=own' : ''), { signal, cache: 'no-store' }),
       save: (footprint, signal) => requestJson('/api/lunar/footprints', {
         method: 'POST', body: JSON.stringify(footprint), signal
       }),

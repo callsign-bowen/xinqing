@@ -5,6 +5,7 @@
 export type NuoEventMap = {
   'emotion.saved': { id: number }
   'journal.openDay': { day: string }
+  'journal.openArchive': Record<string, never>
   'encourage.open': { trigger: HTMLButtonElement }
   'theme.changed': { theme: string }
   'mascot.changed': { id: string }

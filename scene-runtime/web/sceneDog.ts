@@ -50,7 +50,8 @@ function disposeAsset(root: THREE.Object3D): void {
 
 /** Share the user's original model across scenes, with independent instances and lifetimes. */
 export async function addSceneDog(scene: THREE.Scene, placement: Placement): Promise<SceneDog> {
-  const file = placement.forestActions ? 'forest-dog-actions.glb' : 'scene-dog-greeting.glb';
+  const forestFile = matchMedia('(max-width: 768px), (pointer: coarse)').matches ? 'forest-dog-mobile.glb' : 'forest-dog-actions.glb';
+  const file = placement.forestActions ? forestFile : 'scene-dog-greeting.glb';
   const response = await fetch(`/models/${file}`, { signal: placement.signal });
   if (!response.ok) throw new Error(`小狗模型载入失败（${response.status}）`);
   const bytes = await response.arrayBuffer();

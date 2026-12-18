@@ -852,17 +852,17 @@ async function handleLunarFootprints(req, res, url) {
   const user = userFromRequest(req)
   if (!user) return sendError(res, 401, '请先登录账号，再使用足迹')
   if (url.pathname === '/api/lunar/footprints') {
-    if (req.method === 'GET') return send(res, 200, lunarFootprints.list(user.id, url.searchParams.get('view') === 'own'))
+    if (req.method === 'GET') return send(res, 200, lunarFootprints.list(user.id, url.searchParams.get('view') === 'own', url.searchParams.get('scene') || 'lunar'))
     if (req.method !== 'POST') return sendError(res, 405, '不支持此操作')
-    const { requestId, area, x, y, z, note, published } = (await readBody(req, 8_192)) ?? {}
+    const { requestId, area, x, y, z, note, published, scene = 'lunar' } = (await readBody(req, 8_192)) ?? {}
     const message = typeof note === 'string' ? note.trim() : ''
-    if (!footprintRequestId(requestId)
+    if (!['lunar', 'forest', 'ocean'].includes(scene) || !footprintRequestId(requestId)
       || (area !== 'surface' && area !== 'hub')
       || ![x, y, z].every(value => Number.isFinite(value) && Math.abs(value) <= (area === 'hub' ? 24 : 1024))
       || !message || message.length > 500) {
       return sendError(res, 400, '请填写 1 至 500 字的足迹留言，并确认所在位置')
     }
-    const marker = lunarFootprints.save(user.id, { requestId, area, x, y, z, note: message, published: published === true })
+    const marker = lunarFootprints.save(user.id, { requestId, scene, area, x, y, z, note: message, published: published === true })
     return send(res, 200, { saved: true, marker })
   }
 

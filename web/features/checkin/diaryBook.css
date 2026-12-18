@@ -25,7 +25,6 @@
 .diary-save-row{display:flex;align-items:center;justify-content:flex-end;gap:9px;min-height:38px;padding-top:3px}
 .diary-draft-status{flex:1;min-width:0;margin:0;padding-left:2px;color:#978767;font:inherit;font-size:11px;line-height:1.6;letter-spacing:.3px}
 .diary-toolbar .diary-header-save{display:block;flex:none;width:auto;min-width:60px;height:32px;min-height:32px;margin:0;padding:5px 13px;border:1px solid #ac95625c;border-radius:999px;background:#d8c79e40;color:#7d6238;font:inherit;font-size:12px;letter-spacing:1px}
-.diary-toolbar .diary-encourage{flex:none;min-height:36px;padding:4px 9px;border:1px solid #ac95625c;border-radius:999px;background:#f4e8cf;color:#6c512d;white-space:nowrap;letter-spacing:0}
 .diary-toolbar button,.diary-turn button,.diary-edit{font:inherit;border:0;background:none;color:#78603e;border-radius:0;min-height:44px;padding:8px 9px;cursor:pointer;font-size:13px;letter-spacing:1px}
 .diary-toolbar button:hover,.diary-turn button:hover:not(:disabled){color:#403322;text-decoration:underline;text-underline-offset:6px}
 .diary-toolbar button:disabled,.diary-turn button:disabled{opacity:.28;cursor:default}
@@ -105,10 +104,8 @@
 .diary-turn .diary-fab{display:grid;place-content:center;width:46px;height:46px;min-height:46px;padding:12px;border:1px solid #ad956153;border-radius:50%;background:#eaddb9a3;box-shadow:0 2px 5px #745c2a0d;color:#8b6f3d}
 .diary-tool-icon{display:block;width:20px;height:20px}.diary-tool-icon svg{display:block;width:100%;height:100%}
 .diary-fab .diary-tool-icon{transition:transform .2s}.diary-fab[aria-expanded=true] .diary-tool-icon{transform:rotate(45deg)}
-.diary-add-menu{position:absolute;z-index:6;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);display:flex;gap:9px;padding:10px 12px;border:1px solid #b9a17255;border-radius:16px;background:#f2e6cc url('../../assets/diary/lokta-paper-v1.png') center/660px;box-shadow:0 6px 18px #73532a26}
-.diary-turn .diary-add-menu button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:56px;min-height:58px;padding:7px;font-size:11px}
 .diary-compose{margin-top:8px;padding-top:8px;border:0}
-.diary-compose[hidden],.diary-add-menu[hidden],.diary-pen-caret[hidden]{display:none!important}
+.diary-compose[hidden],.diary-pen-caret[hidden]{display:none!important}
 .diary-compose .journal-text,.diary-modal[data-book-view=edit] .journal-text{display:block;width:100%;box-sizing:border-box;min-height:170px;padding:8px 0 16px;border:0;border-radius:0;box-shadow:none;background:transparent;resize:vertical;color:#51432e;font:400 22px/1.95 'Nuo Paper Script','Kaiti SC','STKaiti','KaiTi',serif;letter-spacing:.5px}
 .diary-compose .journal-text:focus-visible{outline:0}
 .diary-compose .journal-text::placeholder{color:#a18a67;opacity:.8}
@@ -149,7 +146,7 @@ html:has(.diary-modal.history-modal-visible),body:has(.diary-modal.history-modal
 .diary-paper-frame{position:absolute;inset:9px;z-index:3;border:1px solid #9f875b55;border-radius:2px 4px 3px 2px;box-shadow:inset 0 0 0 1px #fff5;pointer-events:none}
 .diary-paper-frame:before{content:'';position:absolute;inset:4px;border:1px solid #b29b7038;border-radius:2px 3px 2px 4px}
 .diary-paper-frame:after{content:'';position:absolute;inset:-3px;background:radial-gradient(ellipse at center,#b8a172 0 21%,transparent 27%) top left/6px 6px no-repeat,radial-gradient(ellipse at center,#b8a172 0 21%,transparent 27%) top right/6px 6px no-repeat,radial-gradient(ellipse at center,#b8a172 0 21%,transparent 27%) bottom left/6px 6px no-repeat,radial-gradient(ellipse at center,#b8a172 0 21%,transparent 27%) bottom right/6px 6px no-repeat;opacity:.65}
-.diary-spread>.diary-page{padding:0;overflow:hidden;scrollbar-width:none}
+.diary-spread>.diary-page{padding:0;overflow:visible;scrollbar-width:none}
 .diary-flow-window{position:absolute;inset:6px 32px 14px;overflow:hidden;overscroll-behavior:none;scrollbar-width:none;scroll-behavior:auto;overflow-anchor:none}
 .diary-flow-window::-webkit-scrollbar{display:none}
 .diary-flow-track{position:relative;box-sizing:border-box;width:100%;height:100%;column-count:1;column-gap:48px;column-fill:auto;overflow:visible;overflow-wrap:anywhere}
@@ -158,6 +155,7 @@ html:has(.diary-modal.history-modal-visible),body:has(.diary-modal.history-modal
 .diary-checkin-mood:has(+ .diary-inline-editor){break-after:avoid}
 .diary-inline-editor{display:block;min-height:1.95em;margin:0 0 8px;padding:0;border:0;border-radius:0;outline:none;background:none;box-shadow:none;resize:none;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;font:400 22px/1.95 'Nuo Paper Script','Kaiti SC','STKaiti','KaiTi',serif;letter-spacing:.5px;color:#51432e;cursor:text;break-inside:auto;orphans:1;widows:1;caret-color:#79603e;-webkit-user-select:text;user-select:text}
 .diary-modal .diary-inline-editor:focus-visible{outline:none}
+.diary-inline-editor[data-key=draft]:empty:not(:focus)::before{content:'写点什么…';color:#907d59;pointer-events:none}
 .diary-inline-editor.diary-with-inline-pen{caret-color:transparent}
 .diary-compact-flow>.diary-mood-stickers>.diary-mood-sticker{width:48px;height:48px;margin-bottom:4px}
 .diary-compact-flow>.diary-mood-stickers{margin-bottom:8px}.diary-compact-flow .diary-mood-trigger{min-height:30px}
@@ -207,3 +205,29 @@ html:has(.diary-modal.history-modal-visible),body:has(.diary-modal.history-modal
 @container(max-width:310px){.diary-toolbar{padding-left:18px;padding-right:18px}.diary-meta-subline{font-size:9.5px;gap:3px}.diary-metadata{gap:4px}.diary-toolbar .diary-weather{max-width:32px;font-size:9.5px;gap:2px}.diary-toolbar .diary-date-picker{font-size:9.5px;gap:2px}.diary-date-icon{width:10px;height:10px}.diary-mood-choice-face{width:42px;height:42px}.diary-mood-choice{font-size:11px;min-height:72px}.diary-flow-window{left:24px;right:24px}.diary-turn{padding-left:24px;padding-right:24px}.diary-turn>[data-act=diary-sheet]{font-size:14px;min-width:72px}.diary-turn .diary-fab{width:42px;height:42px;min-height:42px;padding:10px}}
 @media(max-height:500px){.history-modal.diary-modal{--diary-book-gutter-y:14px}.diary-modal[data-book-state=open] .diary-turn,.diary-motion-layer .diary-turn{padding-top:4px;padding-bottom:15px}.diary-modal[data-book-state=open] .diary-toolbar,.diary-motion-layer .diary-toolbar{padding-top:6px}.diary-modal[data-book-state=open] .history-header{height:56px;padding-top:6px}}
 @media(prefers-reduced-motion:reduce){.diary-modal.history-modal-visible .history-panel{animation:none}}
+
+.diary-page > .diary-decoration-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+}
+.diary-spread > .diary-turn,
+.diary-spread > .diary-toolbar { pointer-events: none }
+.diary-spread > .diary-turn button,
+.diary-spread > .diary-toolbar :is(button,.diary-calendar,.diary-weather-panel) { pointer-events: auto }
+.diary-decoration-sheet .scrapbook-piece,
+.diary-decoration-sheet .scrapbook-photo-assembly > * {
+  pointer-events: auto;
+}
+.diary-spread > .scrapbook-tools { z-index: 5 }
+.diary-spread > .scrapbook-status { z-index: 5; top: 100px }
+.diary-toolbar .diary-archive { display: block; margin: 8px auto 0; text-decoration: underline; text-underline-offset: 3px }
+.diary-spread .scrapbook-visual-picker h3:has(.scrapbook-reset-paper) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.diary-spread .scrapbook-tools .scrapbook-reset-paper { font-size: 12px; color: #766246 }

@@ -2,9 +2,9 @@
 /** 功能构件：checkinPersist。首页记下今天，记录页按日历补记和修改。 */
 import type { AppContext } from '../../kernel/context'
 import { compressPhoto } from './image'
-import { renderDiaryBook, renderDiaryCover, showDiaryWriter } from './diaryBook'
-import { renderDiaryMoodPicker } from './diaryMoodPicker'
-import { diaryMoodTarget, selectDiaryMood } from './diaryMood.mjs'
+import { renderDiaryBook, renderDiaryCover, renderDiaryStickers } from './diaryBook'
+import { mountScrapbookPage } from '../scene-window/scrapbook'
+import { createScrapbookStore } from '../scene-window/scrapbook-store'
 import { openDiary, closeDiary, turnDiary } from './diaryMotion'
 import { attachPenCaret, followDiaryViewport } from './penCaret'
 import { createDiaryWeather } from './diaryWeatherView'
@@ -69,7 +69,7 @@ export const checkinPersistFeature = {
     historyModal.classList.add('diary-modal')
     followDiaryViewport(historyModal)
     const journalExit = historyModal.querySelector('.history-close')
-    if (journalExit) { journalExit.textContent = '×'; journalExit.setAttribute('aria-label', '关闭日记本'); journalExit.title = '关闭日记本' }
+    if (journalExit) { journalExit.textContent = '×'; journalExit.setAttribute('aria-label', '关闭手账日记'); journalExit.title = '关闭手账日记' }
     let records = loadRecords()
     let homeImages = []
     let homeMoodChosen = false
@@ -93,9 +93,34 @@ export const checkinPersistFeature = {
     let draftTicket = 0
     let bookBusy = false
     let dayFlow = null
+    let pageEditor = null
+    let studioDispose = null
+    let readingRecords = false
+    let studioGeneration = 0
+    function releaseStudio() {
+      studioGeneration++
+      studioDispose?.()
+      studioDispose = null
+    }
+    let scrapbookStore
+    let hasLegacyScrapbook = false
+    const decoratedPages = new Set()
+    const getScrapbookStore = () => scrapbookStore ??= createScrapbookStore()
+    const decoratedDays = () => [...new Set([...decoratedPages].map(key => key.split(':')[1]))]
+
+    async function reloadDecoratedPages() {
+      try {
+        const keys = await getScrapbookStore().pageKeys()
+        hasLegacyScrapbook = keys.some(key => typeof key === 'number')
+        decoratedPages.clear()
+        for (const key of keys) if (typeof key === 'string' && /^diary:\d{4}-\d{2}-\d{2}:\d+$/.test(key)) decoratedPages.add(key)
+      } catch {
+        scrapbookStore = undefined
+      }
+    }
 
     async function reloadDrafts() {
-      await draftsReady
+      await Promise.all([draftsReady, reloadDecoratedPages()])
       const rows = await draftStore.reload()
       dayDrafts.clear(); editDrafts.clear()
       for (const row of rows) {
@@ -164,7 +189,10 @@ export const checkinPersistFeature = {
     }
     new MutationObserver(() => {
       if (historyModal.classList.contains('history-modal-visible')) return
+      releaseStudio()
       keepCurrentDraft()
+      pageEditor?.reset(); pageEditor = null
+      dayFlow?.dispose(); dayFlow = null
       document.querySelectorAll('.diary-motion-layer').forEach(layer => {
         layer.getAnimations({ subtree: true }).forEach(animation => animation.cancel())
         layer.remove()
@@ -201,25 +229,8 @@ export const checkinPersistFeature = {
     function refreshStickers() {
       const stickers = historyList.querySelector('.diary-mood-stickers')
       if (!stickers) return
-      const target = diaryMoodTarget(visibleRecords(), screen.day, addDraft)
-      renderDiaryMoodPicker(stickers, target.entry, {
-        fallbackMascotId: ctx.services.mascot?.getId() || 'cat', stickerFor,
-        onSelect(emotion) {
-          syncDraftFromDom(addDraft)
-          const next = selectDiaryMood(target.entry, emotion, ctx.services.mascot?.getId() || 'cat')
-          if (!next) return false
-          if (target.isDraft) {
-            Object.assign(addDraft, next, { moodChosen: true })
-            rememberDraft(addDraft, screen.day)
-            const save = historyList.querySelector('.diary-header-save')
-            if (save) save.disabled = false
-          } else {
-            rememberDraft(next, screen.day, 'edit')
-          }
-          refreshStickers()
-          return true
-        }
-      })
+      const entries = visibleRecords().filter(record => record.day === screen.day)
+      renderDiaryStickers(stickers, [...entries, addDraft], stickerFor)
       dayFlow?.refresh()
     }
 
@@ -519,7 +530,7 @@ export const checkinPersistFeature = {
 
       const grid = document.createElement('div')
       grid.className = 'journal-cal-grid'
-      const marks = markedDays()
+      const marks = new Set([...markedDays(), ...decoratedDays()])
       const today = todayKey()
       monthCells(year, month).forEach((day) => {
         if (!day) {
@@ -542,8 +553,16 @@ export const checkinPersistFeature = {
     }
 
     function renderDay() {
-      historyTitle.textContent = '日记本'
-      historyTitle.setAttribute('aria-label', (partsFromDay(screen.day)?.date || '') + '的日记本')
+      historyTitle.textContent = '手账日记'
+      if (!readingRecords) {
+        const current = studioGeneration
+        void import('./studio/editor').then(({ mountStudio }) => {
+          if (current !== studioGeneration) return
+          studioDispose = mountStudio(historyList, screen.day, () => { screen.mode = 'cover'; renderScreen() })
+        }).catch(() => toast('自由编辑器加载失败，请重新打开手账'))
+        return
+      }
+      historyTitle.setAttribute('aria-label', (partsFromDay(screen.day)?.date || '') + '的手账日记')
       const draftDays = [...dayDrafts].filter(([, draft]) => draft.text.trim() || draft.images.length || draft.moodChosen).map(([day]) => day)
       const shownRecords = visibleRecords()
       const entries = shownRecords.filter(record => record.day === screen.day).sort((a,b)=>Number(a.id)-Number(b.id))
@@ -554,16 +573,33 @@ export const checkinPersistFeature = {
         return entry ? entry.weather ?? null : undefined
       }
       const weather = diaryWeather.mount(screen.day, entryWeather())
-      const view = renderDiaryBook(historyList, screen.day, shownRecords, todayKey(), draftDays, {
+      const day = screen.day
+      const prefix = `diary:${day}:`
+      const view = renderDiaryBook(historyList, day, shownRecords, todayKey(), [...draftDays, ...decoratedDays()], {
         weatherControl: weather.root, stickerFor,
-        onEncourage: historyModal.hasAttribute('data-lunar-diary') ? trigger => ctx.events.emit('encourage.open', { trigger }) : undefined,
+        openArchive: hasLegacyScrapbook ? () => ctx.events.emit('journal.openArchive', {}) : undefined,
       })
+      pageEditor = mountScrapbookPage({
+        root: view.spread, sheet: view.decorationSheet, add: view.fab, paperFace: view.spread,
+        store: getScrapbookStore,
+        onSaved(key, data) {
+          if (data.pieces.length || data.paper) decoratedPages.add(key)
+          else decoratedPages.delete(key)
+        },
+      })
+      const studioButton = document.createElement('button')
+      studioButton.type = 'button'
+      studioButton.className = 'studio-records-switch'
+      studioButton.textContent = '自由创作'
+      studioButton.onclick = () => { keepCurrentDraft(); readingRecords = false; renderScreen() }
+      view.spread.querySelector('.diary-save-row')?.prepend(studioButton)
       const moments = entries.map(record => ({
         key: String(record.id), text: record.text, images: record.images,
         checkinMood: record.source === 'home' ? record.emotion : undefined
       }))
       dayFlow = createDiaryFlow(view.viewport, [...moments, {key:'draft',text:addDraft.text,images:addDraft.images}], {
-        day:screen.day, leading:view.stickers, initialPage:screen.sheet || 0,
+        day, leading:view.stickers, initialPage:screen.sheet || 0,
+        minimumPages: () => Math.max(1, ...[...decoratedPages].filter(key => key.startsWith(prefix)).map(key => Number(key.slice(prefix.length)) + 1)),
         onText(key, text) {
           if (key === 'draft') {
             addDraft.text = text
@@ -585,6 +621,7 @@ export const checkinPersistFeature = {
         onPhotoOpen:openLightbox,
         onPage(page,total,entryKey) {
           screen.sheet = page
+          void pageEditor?.load(prefix + page)
           view.previous.disabled = page === 0 && !view.navigation.previous
           view.next.disabled = page === total - 1 && !view.navigation.next
           view.count.textContent = `${page+1} / ${total}`
@@ -655,19 +692,21 @@ export const checkinPersistFeature = {
     }
 
     function renderScreen() {
+      releaseStudio()
       dayFlow?.dispose(); dayFlow = null
+      pageEditor?.reset(); pageEditor = null
       historyModal.dataset.bookState = screen.mode === 'cover' ? 'closed' : 'open'
       historyModal.dataset.bookView = screen.mode
       historyList.innerHTML = ''
       if (screen.mode === 'edit') renderEdit()
       else if (screen.mode === 'day') renderDay()
-      else if (screen.mode === 'cover') { historyTitle.textContent = '日记本'; historyTitle.removeAttribute('aria-label'); renderDiaryCover(historyList) }
+      else if (screen.mode === 'cover') { historyTitle.textContent = '手账日记'; historyTitle.removeAttribute('aria-label'); renderDiaryCover(historyList) }
       else renderMonth()
     }
 
     onLocalRecordsApplied('diaries', () => {
       records = loadRecords()
-      if (historyModal.classList.contains('history-modal-visible')) {
+      if (historyModal.classList.contains('history-modal-visible') && !(screen.mode === 'day' && !readingRecords)) {
         keepCurrentDraft()
         renderScreen()
       }
@@ -678,6 +717,7 @@ export const checkinPersistFeature = {
       event.preventDefault()
       event.stopImmediatePropagation()
       keepCurrentDraft()
+      readingRecords = false
       await reloadDrafts()
       records = loadRecords()
       switchDiaryDay(todayKey())
@@ -811,15 +851,13 @@ export const checkinPersistFeature = {
       if (!target || !historyList.contains(target)) return
       const act = target.dataset.act
       if (bookBusy) return
-      if (act === 'diary-write') { writerShown = true; if(dayFlow)dayFlow.focusEnd();else showDiaryWriter(historyList); return }
-      if (act === 'diary-photo') { choosePhoto('add'); return }
       if (act === 'save-day' && dayFlow) { savePaperDay(); return }
       if (act === 'diary-sheet' && dayFlow) {
         const previous = target.dataset.direction === 'previous', destination = dayFlow.page + (previous ? -1 : 1)
         if (destination >= 0 && destination < dayFlow.total) {
           void bookTransition(()=>turnDiary(historyList,()=>dayFlow?.setPage(destination),previous?'previous':'next'),`[data-direction="${previous?'previous':'next'}"]`)
         } else {
-          const days = [...new Set([todayKey(),screen.day,...records.map(record=>record.day),...[...dayDrafts].filter(([,draft])=>draft.text.trim()||draft.images.length||draft.moodChosen).map(([day])=>day)])].sort()
+          const days = [...new Set([todayKey(),screen.day,...records.map(record=>record.day),...decoratedDays(),...[...dayDrafts].filter(([,draft])=>draft.text.trim()||draft.images.length||draft.moodChosen).map(([day])=>day)])].sort()
           const index = days.indexOf(screen.day), day = days[index+(previous?-1:1)]
           if (day) switchDiaryDay(day,true,previous?-1:0)
         }
@@ -963,7 +1001,7 @@ export const checkinPersistFeature = {
     })
 
     historyModal.addEventListener('keydown', event => {
-      if (screen.mode !== 'day' || event.target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return
+      if (event.defaultPrevented || screen.mode !== 'day' || event.target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
       const controls = historyList.querySelectorAll('.diary-turn > button')
       const button = controls[event.key === 'ArrowLeft' ? 0 : 1]

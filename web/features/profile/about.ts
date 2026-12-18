@@ -21,10 +21,16 @@ export function initAboutNuo() {
 
       <div class="nuo-about-chapters">
         <details>
+          <summary>在 iPhone 上添加到主屏幕</summary>
+          <div class="nuo-about-chapter">
+            <p>用 Safari 打开 Nuo 的网址，点「分享」（方框向上箭头），再选「添加到主屏幕」。如果看到「作为网页 App 打开」，请打开它。最后点「添加」，以后就可以轻点桌面的 Nuo 图标进入。</p>
+          </div>
+        </details>
+        <details>
           <summary>记下今天的心情</summary>
           <div class="nuo-about-chapter">
             <p>在「首页」选一个最接近此刻感受的情绪，点「记下这一刻」。你可以只记心情，也可以加几句话或照片。</p>
-            <p>想多写一点，点「日记本」，翻开今天那一页。写完点「保存」。允许定位后，首页和今天的日记会自动查询当地天气，已保存的日记会保留当时的天气记录。</p>
+            <p>想多写一点，点「手账日记」，翻开今天那一页。写完点「保存」。允许定位后，首页和今天的日记会自动查询当地天气，已保存的日记会保留当时的天气记录。</p>
           </div>
         </details>
         <details>
@@ -38,7 +44,7 @@ export function initAboutNuo() {
           <summary>和 Nuo 聊聊，或去 3D 场景待一会儿</summary>
           <div class="nuo-about-chapter">
             <p>点底部的「AI」就能开聊。你可以直接打字，也可以点麦克风把说的话转成文字，确认后再发送。想接着上次聊，打开左上角的菜单查看「历史会话」。想换个话题，可以点「新建对话」。</p>
-            <p>想让伙伴在身边陪你，点右上角的「3D」。森林营地有小狗，水彩海底有小章鱼，安静窗边有小猫，月面观星有宇航员。可以拖动环视、点地面让伙伴走过去，也可以轻点伙伴看它的反应。Nuo 的回复会出现在伙伴身边的云朵气泡里。</p>
+            <p>想让伙伴在身边陪你，点右上角的「3D」。森林营地有小狗，水彩海底有小章鱼，月面观星有宇航员。可以拖动环视、点地面让伙伴走过去，也可以轻点伙伴看它的反应。Nuo 的回复会出现在伙伴身边的云朵气泡里。</p>
             <p>一时说不上来为什么难受时，Nuo 可能会邀请你选一个 3D 场景。你可以进去聊，也可以留在当前对话里慢慢说。</p>
           </div>
         </details>
@@ -58,7 +64,7 @@ export function initAboutNuo() {
           </div>
         </details>
       </div>
-      <p class="nuo-about-version">Nuo v1.1.2</p>
+      <p class="nuo-about-version">Nuo v1.1.12</p>
     </div>
   `
 

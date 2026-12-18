@@ -12,7 +12,7 @@ function positionOnly({ id, area, x, y, z }: LunarFootprintMarker): LunarFootpri
 }
 
 export function createLunarFootprints(host: HTMLElement, viewport: () => WindowViewport | undefined,
-  canWrite: () => boolean, signal: AbortSignal, canCreate: () => boolean) {
+  canWrite: () => boolean, signal: AbortSignal, canCreate: () => boolean, scene: 'forest' | 'ocean' | 'lunar' = 'lunar') {
   const api = createApi().lunarFootprints
   const options = { signal }
   const trigger = document.createElement('button')
@@ -118,7 +118,7 @@ export function createLunarFootprints(host: HTMLElement, viewport: () => WindowV
     const request = groundLoad = new AbortController()
     const ownOnly = keepSample && sampledGroundMarkers !== undefined
     try {
-      const result = await api.list(request.signal, ownOnly)
+      const result = await api.list(request.signal, ownOnly, scene)
       if (!request.signal.aborted) setGround(result.own, ownOnly ? undefined : result.others)
     } catch (reason) {
       if (!request.signal.aborted && reason instanceof ApiRequestError && reason.status === 401) setGround([], [])
@@ -160,7 +160,7 @@ export function createLunarFootprints(host: HTMLElement, viewport: () => WindowV
     }>).detail
     if (!card.open || draft?.requestId !== requestId) return
     if (!position) {
-      cardError('当前视角无法留下足迹，请回到月面或大厅后再试')
+      cardError('当前视角无法留下足迹，请回到场景后再试')
       return
     }
     draft.position = position
@@ -179,7 +179,7 @@ export function createLunarFootprints(host: HTMLElement, viewport: () => WindowV
     cardError('')
     setBusy(true)
     try {
-      const { marker } = await api.save({ ...position, requestId, note, published: true }, signal)
+      const { marker } = await api.save({ ...position, scene, requestId, note, published: true }, signal)
       if (signal.aborted) return
       groundLoad?.abort()
       ownGroundMarkers.set(marker.id, positionOnly(marker))
@@ -197,7 +197,7 @@ export function createLunarFootprints(host: HTMLElement, viewport: () => WindowV
 
   function renderSavedCard(data: LunarFootprintCard) {
     savedCard = data
-    title.textContent = data.mine ? '我的足迹' : '月面足迹'
+    title.textContent = data.mine ? '我的足迹' : { lunar: '月面足迹', forest: '森林足迹', ocean: '海底足迹' }[scene]
     original.textContent = data.note ?? '作者尚未公开这张足迹的留言。'
     publish.hidden = !data.mine || data.published
   }
@@ -256,7 +256,7 @@ export function createLunarFootprints(host: HTMLElement, viewport: () => WindowV
     const request = mapLoad = new AbortController()
     showNotice('正在读取足迹…', false)
     try {
-      const data = await api.list(request.signal)
+      const data = await api.list(request.signal, false, scene)
       if (request.signal.aborted) return
       groundLoad?.abort()
       setGround(data.own, data.others)

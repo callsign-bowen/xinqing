@@ -2,7 +2,7 @@ import { MAX_DIARY_TEXT } from './records.mjs'
 
 interface FlowEntry { key: string; text: string; images: string[]; checkinMood?: string }
 interface FlowOptions {
-  day: string; leading: HTMLElement; initialPage?: number
+  day: string; leading: HTMLElement; initialPage?: number; minimumPages?: () => number
   onText(key: string, text: string): void
   onPhotoRemove(key: string, index: number): void
   onPhotoOpen(src: string): void
@@ -14,9 +14,12 @@ interface FlowOptions {
  * Only the visible column is shown. Photos are indivisible blocks in the same flow. */
 export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], options: FlowOptions) {
   const track = document.createElement('div'); track.className = 'diary-flow-track'
+  const pageExtent = document.createElement('span')
+  pageExtent.setAttribute('aria-hidden', 'true')
+  pageExtent.style.cssText = 'position:absolute;top:0;width:1px;height:1px;pointer-events:none'
   const pen = document.createElement('span'); pen.className = 'diary-pen-caret diary-inline-pen'; pen.hidden = true; pen.setAttribute('aria-hidden','true')
   pen.innerHTML = '<svg viewBox="0 0 14 22" fill="none"><path d="M3 2h8l-1.1 8L7 20 4.1 10Z" fill="#dcc89d" stroke="#6b5739"/><path d="M7 20V9M4 7h6" stroke="#6b5739" stroke-width=".9"/><circle cx="7" cy="8.5" r="1.2" fill="#6b5739"/></svg>'
-  viewport.append(track, pen); track.append(options.leading)
+  viewport.append(track, pageExtent, pen); track.append(options.leading)
   let current = Math.max(0, options.initialPage || 0), total = 1, stride = 1, frame = 0, follow = false, disposed = false, composing = false, first = true
   let armedPhoto: HTMLElement | null = null, penEditor: HTMLElement | null = null
   const editors = new Map<string, HTMLElement>(), cleanups: Array<() => void> = []
@@ -82,7 +85,8 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
     track.classList.toggle('diary-compact-flow',height<260); track.classList.toggle('diary-tiny-flow',height<110)
     stride = width + gap
     track.style.setProperty('--diary-photo-width', Math.max(40, Math.min(205, width * .7, height - 66)) + 'px')
-    total = Math.max(1, Math.ceil((track.scrollWidth + gap - 2) / stride))
+    total = Math.max(1, options.minimumPages?.() ?? 1, Math.ceil((track.scrollWidth + gap - 2) / stride))
+    pageExtent.style.left = (total - 1) * stride + width - 1 + 'px'
     if (first) { if (options.initialPage === -1) current = total - 1; first = false }
     const rect = follow && caretRect(), bounds = viewport.getBoundingClientRect()
     if (rect) current = Math.floor(Math.max(0, rect.left - bounds.left + viewport.scrollLeft + 1) / stride)
@@ -110,7 +114,7 @@ export function createDiaryFlow(viewport: HTMLElement, entries: FlowEntry[], opt
   function appendEditor(entry: FlowEntry) {
     const editor = document.createElement('div'); editor.className = 'diary-inline-editor'; editor.contentEditable = 'plaintext-only'
     editor.dataset.key = entry.key; editor.setAttribute('role','textbox'); editor.setAttribute('aria-multiline','true')
-    editor.setAttribute('aria-label', entry.key === 'draft' ? '日记正文' : '日记文字，点击编辑')
+    editor.setAttribute('aria-label', entry.key === 'draft' ? '手账日记正文' : '手账日记文字，点击编辑')
     // A final native newline is the caret's empty visual line, not another
     // authored newline. Supply the same sentinel when restoring plain text.
     editor.spellcheck = false; editor.textContent = entry.text + (entry.text.endsWith('\n') ? '\n' : ''); editors.set(entry.key, editor); track.append(editor)
